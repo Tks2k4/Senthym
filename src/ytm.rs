@@ -51,9 +51,9 @@ impl Failure {
     /// Text fit to show a person (no web addresses).
     fn message(&self) -> String {
         match self {
-            f if f.is_sign_in() => SIGN_IN_REFUSED.to_string(),
-            Failure::Status(code) => format!("YouTube Music answered with error {code}"),
-            Failure::Other(e) => format!("Couldn't reach YouTube Music ({e})"),
+            f if f.is_sign_in() => crate::i18n::tr(SIGN_IN_REFUSED).to_string(),
+            Failure::Status(code) => crate::i18n::trf("YouTube Music answered with error {}", &[&code]),
+            Failure::Other(e) => crate::i18n::trf("Couldn't reach YouTube Music ({})", &[&e]),
         }
     }
 }

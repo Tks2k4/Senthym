@@ -1,19 +1,12 @@
 //! Shared drawing pieces: colours, fonts, covers, icons, song rows and cards.
 
+use crate::theme;
 use crate::app::{Action, App};
 use crate::images::Images;
 use crate::model::*;
 use crate::store::AltStream;
 use egui::{pos2, vec2, Align2, Color32, FontFamily, FontId, Rect, Response, Rounding, Sense, Stroke, Ui};
 
-pub const BG: Color32 = Color32::from_rgb(0x00, 0x00, 0x00); // outer frame, like the desktop Spotify layout
-pub const PANEL: Color32 = Color32::from_rgb(0x12, 0x12, 0x12);
-pub const CARD: Color32 = Color32::from_rgb(0x1A, 0x1A, 0x1A);
-pub const CARD_HOVER: Color32 = Color32::from_rgb(0x2A, 0x2A, 0x2A); // ColorKt.GridBackground
-pub const ACCENT: Color32 = Color32::from_rgb(0x89, 0xCF, 0xF0);
-pub const TEXT: Color32 = Color32::WHITE;
-pub const SUB: Color32 = Color32::from_rgb(0xB3, 0xB3, 0xB3);
-pub const DIM: Color32 = Color32::from_rgb(0x6A, 0x6A, 0x6A);
 
 pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
@@ -23,6 +16,31 @@ pub fn reg(size: f32) -> FontId {
 }
 
 pub fn setup_style(ctx: &egui::Context) {
+    setup_fonts(ctx);
+    apply_theme(ctx);
+}
+
+/// The large rounded surfaces (library, page, now playing).
+pub fn panel_bg(p: &egui::Painter, rect: Rect) {
+    let t = theme::get();
+    p.rect_filled(rect, t.panel_radius, theme::panel());
+    if t.glass {
+        p.rect_stroke(rect.shrink(0.5), t.panel_radius, Stroke::new(1.0_f32, theme::overlay(30)));
+    } else if t.panel_border.a() > 0 {
+        p.rect_stroke(rect.shrink(0.5), t.panel_radius, Stroke::new(1.0_f32, t.panel_border));
+    }
+}
+
+/// The theme's own font file, if it is one egui can read (it stops the program on anything else).
+fn theme_font(path: &str) -> Option<Vec<u8>> {
+    if path.is_empty() || std::fs::metadata(path).map_or(true, |m| m.len() > 30 << 20) {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    ab_glyph::FontRef::try_from_slice(&bytes).is_ok().then_some(bytes)
+}
+
+fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     // The fonts come with the program (Noto Sans, and DejaVu Sans for symbols such as ♪), so the text
     // looks the same on Linux, Windows and macOS instead of using whatever the system has.
@@ -35,6 +53,24 @@ pub fn setup_style(ctx: &egui::Context) {
     prop.push("dejavu".into());
     bold_family.insert(0, "ui-bold".into());
     bold_family.push("dejavu".into());
+    // The Chinese, Japanese and Korean characters of Senthym's own text, so those languages never
+    // depend on what the system has. The chosen language's shapes come first.
+    let mut cjk: [(&str, &[u8]); 3] = [
+        ("cjk-sc", include_bytes!("../../assets/fonts/cjk-sc.otf")),
+        ("cjk-jp", include_bytes!("../../assets/fonts/cjk-jp.otf")),
+        ("cjk-kr", include_bytes!("../../assets/fonts/cjk-kr.otf")),
+    ];
+    match crate::i18n::current() {
+        crate::i18n::Lang::Ja => cjk.swap(0, 1),
+        crate::i18n::Lang::Ko => cjk.swap(0, 2),
+        _ => {}
+    }
+    // Right after the main font: egui's symbol fonts also claim some full-width marks (？).
+    for (i, (name, bytes)) in cjk.into_iter().enumerate() {
+        fonts.font_data.insert(name.into(), egui::FontData::from_static(bytes));
+        prop.insert(1 + i, name.into());
+        bold_family.insert(1 + i, name.into());
+    }
     // Scripts and marks these fonts lack (the 【 】 brackets and Chinese, Japanese, Korean text in song
     // titles, more symbols): every system font below that exists is added as a fallback, in this order.
     let system = [
@@ -61,29 +97,54 @@ pub fn setup_style(ctx: &egui::Context) {
             bold_family.push(name);
         }
     }
+    let mut mono = fonts.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
+    mono.extend(["cjk-sc".to_string(), "cjk-jp".into(), "cjk-kr".into()]);
+    fonts.families.insert(FontFamily::Monospace, mono);
     fonts.families.insert(FontFamily::Proportional, prop);
     fonts.families.insert(FontFamily::Name("bold".into()), bold_family);
+    let own = theme::get().font_file;
+    if let Some(bytes) = theme_font(&own) {
+        fonts.font_data.insert("own".into(), egui::FontData::from_owned(bytes));
+        for family in fonts.families.values_mut() {
+            family.insert(0, "own".into());
+        }
+    }
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("theme_font"), own));
     ctx.set_fonts(fonts);
+}
+
+pub fn apply_theme(ctx: &egui::Context) {
+    let t = theme::get();
+    let loaded: Option<String> = ctx.data(|d| d.get_temp(egui::Id::new("theme_font")));
+    if loaded.is_some_and(|f| f != t.font_file) {
+        setup_fonts(ctx);
+    }
+    ctx.set_zoom_factor(t.text_scale);
 
     let mut style = (*ctx.style()).clone();
     style.visuals = egui::Visuals::dark();
-    style.visuals.panel_fill = BG;
-    style.visuals.window_fill = Color32::from_rgb(0x28, 0x28, 0x28);
+    style.visuals.dark_mode = theme::contrast(t.panel, Color32::WHITE) > theme::contrast(t.panel, Color32::BLACK);
+    style.visuals.override_text_color = None;
+    style.visuals.hyperlink_color = t.accent;
+    // Opaque even under glass: egui fades hint text towards this colour.
+    style.visuals.panel_fill = theme::grey(0x00);
+    style.visuals.window_fill = theme::grey(0x28);
     style.visuals.menu_rounding = egui::Rounding::same(8.0);
     style.spacing.menu_margin = egui::Margin::symmetric(4.0, 4.0);
-    style.visuals.extreme_bg_color = Color32::from_rgb(0x24, 0x24, 0x24);
-    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, SUB);
-    style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(0x2A, 0x2A, 0x2A);
-    style.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(0x2A, 0x2A, 0x2A);
-    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
-    style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x3A, 0x3A, 0x3A);
-    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x3A, 0x3A, 0x3A);
-    style.visuals.widgets.active.weak_bg_fill = Color32::from_rgb(0x44, 0x44, 0x44);
+    style.visuals.extreme_bg_color = theme::grey(0x24);
+    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, theme::grey(0x3C));
+    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, theme::muted());
+    style.visuals.widgets.inactive.bg_fill = theme::grey(0x2A);
+    style.visuals.widgets.inactive.weak_bg_fill = theme::grey(0x2A);
+    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, theme::text());
+    style.visuals.widgets.hovered.weak_bg_fill = theme::grey(0x3A);
+    style.visuals.widgets.hovered.bg_fill = theme::grey(0x3A);
+    style.visuals.widgets.active.weak_bg_fill = theme::grey(0x44);
     style.visuals.selection.bg_fill = Color32::from_rgb(0x3E, 0x7F, 0xA3);
-    style.visuals.selection.stroke = Stroke::new(1.0_f32, ACCENT);
-    style.visuals.widgets.inactive.rounding = Rounding::same(16.0);
-    style.visuals.widgets.hovered.rounding = Rounding::same(16.0);
-    style.visuals.widgets.active.rounding = Rounding::same(16.0);
+    style.visuals.selection.stroke = Stroke::new(1.0_f32, theme::accent());
+    style.visuals.widgets.inactive.rounding = Rounding::same(t.button_radius);
+    style.visuals.widgets.hovered.rounding = Rounding::same(t.button_radius);
+    style.visuals.widgets.active.rounding = Rounding::same(t.button_radius);
     style.visuals.menu_rounding = Rounding::same(6.0);
     style.visuals.window_rounding = Rounding::same(10.0);
     style.spacing.item_spacing = vec2(8.0, 6.0);
@@ -132,6 +193,7 @@ fn hash_color(s: &str) -> Color32 {
 
 /// A cover picture, or a coloured placeholder with the first letter while it loads.
 pub fn paint_cover(ui: &Ui, images: &mut Images, url: Option<&str>, rect: Rect, rounding: f32, label: &str) {
+    let rounding = theme::cover_rounding(rounding);
     if let Some(u) = url {
         if let Some(img) = images.get(u) {
             egui::Image::new((img.tex.id(), rect.size())).rounding(rounding).paint_at(ui, rect);
@@ -155,7 +217,7 @@ pub fn paint_cover(ui: &Ui, images: &mut Images, url: Option<&str>, rect: Rect, 
         ui.painter().add(egui::Shape::mesh(mesh));
     }
     let letter: String = label.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "♪".into());
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, letter, bold(rect.height() * 0.42), Color32::from_white_alpha(200));
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, letter, bold(rect.height() * 0.42), theme::overlay(200));
 }
 
 /// The cover to show for a track (local files use the picture inside the file).
@@ -176,10 +238,10 @@ pub fn paint_like(p: &egui::Painter, c: egui::Pos2, liked: bool, hot: bool) {
 pub fn paint_like_sized(p: &egui::Painter, c: egui::Pos2, liked: bool, hot: bool, r: f32) {
     let k = r / 9.5;
     if liked {
-        p.circle_filled(c, r, ACCENT);
-        p.add(egui::Shape::line(vec![c + vec2(-4.0, 0.0) * k, c + vec2(-1.2, 3.0) * k, c + vec2(4.2, -3.0) * k], Stroke::new(1.9 * k.max(0.8), Color32::BLACK)));
+        p.circle_filled(c, r, theme::accent());
+        p.add(egui::Shape::line(vec![c + vec2(-4.0, 0.0) * k, c + vec2(-1.2, 3.0) * k, c + vec2(4.2, -3.0) * k], Stroke::new(1.9 * k.max(0.8), theme::on_accent())));
     } else {
-        let col = if hot { TEXT } else { SUB };
+        let col = if hot { theme::text() } else { theme::muted() };
         let w = 1.5 * k.max(0.8);
         p.circle_stroke(c, r, Stroke::new(w, col));
         p.line_segment([c + vec2(-4.5, 0.0) * k, c + vec2(4.5, 0.0) * k], Stroke::new(w, col));
@@ -340,11 +402,11 @@ pub fn paint_icon(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Download | Icon::Downloaded => {
             let filled = icon == Icon::Downloaded;
             if filled {
-                p.circle_filled(c, s * 0.8, ACCENT);
+                p.circle_filled(c, s * 0.8, theme::accent());
             } else {
                 p.circle_stroke(c, s * 0.8, st);
             }
-            let col = if filled { Color32::BLACK } else { color };
+            let col = if filled { theme::on_accent() } else { color };
             let st2 = Stroke::new(1.8_f32, col);
             p.line_segment([pos2(c.x, c.y - s * 0.4), pos2(c.x, c.y + s * 0.35)], st2);
             p.line_segment([pos2(c.x - s * 0.3, c.y + s * 0.05), pos2(c.x, c.y + s * 0.38)], st2);
@@ -423,9 +485,9 @@ pub fn row_hovered(ui: &Ui, rect: Rect) -> bool {
 /// A round-hover icon button.
 pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, color: Color32, tip: &str) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::click());
-    let col = if resp.hovered() { TEXT } else { color };
+    let col = if resp.hovered() { theme::text() } else { color };
     if resp.hovered() && size >= 28.0 {
-        ui.painter().circle_filled(rect.center(), size * 0.5, Color32::from_white_alpha(14));
+        ui.painter().circle_filled(rect.center(), size * 0.5, theme::overlay(14));
     }
     paint_icon(ui.painter(), rect.shrink(size * 0.18), icon, col);
     if !tip.is_empty() {
@@ -439,42 +501,56 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, color: Color32, tip: &str
 pub fn play_button(ui: &mut Ui, size: f32, playing: bool) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::click());
     let r = if resp.hovered() { size * 0.52 } else { size * 0.5 };
-    ui.painter().circle_filled(rect.center(), r, ACCENT);
-    paint_icon(ui.painter(), rect.shrink(size * 0.27), if playing { Icon::Pause } else { Icon::Play }, Color32::BLACK);
-    resp.on_hover_text(if playing { "Pause" } else { "Play" })
+    ui.painter().circle_filled(rect.center(), r, theme::play_bg());
+    paint_icon(ui.painter(), rect.shrink(size * 0.27), if playing { Icon::Pause } else { Icon::Play }, theme::play_color());
+    resp.on_hover_text(if playing { crate::i18n::tr("Pause") } else { crate::i18n::tr("Play") })
 }
 
 pub fn pill(ui: &mut Ui, text: &str, selected: bool) -> Response {
     let font = reg(13.0);
-    let galley = ui.fonts(|f| f.layout_no_wrap(text.to_string(), font, if selected { Color32::BLACK } else { TEXT }));
+    let galley = ui.fonts(|f| f.layout_no_wrap(text.to_string(), font, if selected { theme::on_text() } else { theme::text() }));
     let size = vec2(galley.size().x + 26.0, 32.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let fill = if selected {
-        TEXT
+        theme::text()
     } else if resp.hovered() {
-        Color32::from_rgb(0x3A, 0x3A, 0x3A)
+        theme::grey(0x3A)
     } else {
-        Color32::from_rgb(0x2A, 0x2A, 0x2A)
+        theme::grey(0x2A)
     };
-    ui.painter().rect_filled(rect, 16.0, fill);
-    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, TEXT);
+    ui.painter().rect_filled(rect, theme::button_radius(), fill);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, theme::text());
     resp
 }
 
 pub fn outline_button(ui: &mut Ui, text: &str) -> Response {
     let font = bold(13.0);
-    let galley = ui.fonts(|f| f.layout_no_wrap(text.to_string(), font, TEXT));
+    let galley = ui.fonts(|f| f.layout_no_wrap(text.to_string(), font, theme::text()));
     let size = vec2(galley.size().x + 30.0, 32.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let col = if resp.hovered() { TEXT } else { DIM };
+    let col = if resp.hovered() { theme::text() } else { theme::dim() };
     ui.painter().rect_stroke(rect, 16.0, Stroke::new(1.0_f32, col));
-    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, TEXT);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, theme::text());
     resp
+}
+
+pub fn settings_row(ui: &mut Ui, title: &str, sub: &str, add: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width((ui.available_width() - 300.0).max(220.0));
+            ui.label(egui::RichText::new(title).size(15.0).color(theme::text()));
+            if !sub.is_empty() {
+                ui.label(egui::RichText::new(sub).size(12.5).color(theme::muted()));
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
+    });
+    ui.add_space(10.0);
 }
 
 pub fn section_title(ui: &mut Ui, title: &str) {
     ui.add_space(10.0);
-    ui.label(egui::RichText::new(title).font(bold(22.0)).color(TEXT));
+    ui.label(egui::RichText::new(theme::title(title)).font(bold(22.0)).color(theme::text()));
     ui.add_space(4.0);
 }
 
@@ -497,7 +573,7 @@ pub fn compact_menu(ui: &mut Ui) {
     st.spacing.menu_margin = egui::Margin::symmetric(4.0, 4.0);
     st.text_styles.insert(egui::TextStyle::Button, reg(13.0));
     st.text_styles.insert(egui::TextStyle::Body, reg(13.0));
-    let hover = Color32::from_white_alpha(20);
+    let hover = theme::overlay(20);
     let w = &mut st.visuals.widgets;
     for (state, fill) in [(&mut w.inactive, Color32::TRANSPARENT), (&mut w.hovered, hover), (&mut w.active, hover), (&mut w.open, hover)] {
         state.weak_bg_fill = fill;
@@ -506,27 +582,27 @@ pub fn compact_menu(ui: &mut Ui) {
         state.expansion = 0.0;
         state.rounding = egui::Rounding::same(4.0);
     }
-    w.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT);
+    w.hovered.fg_stroke = Stroke::new(1.0_f32, theme::text());
     ui.set_min_width(190.0);
 }
 
 pub fn song_menu(ui: &mut Ui, app: &mut App, t: &Track, ctx: &RowContext) {
     compact_menu(ui);
     let liked = app.store.is_liked(t);
-    if ui.button(if liked { "Remove from Liked Songs" } else { "Add to Liked Songs" }).clicked() {
+    if ui.button(if liked { crate::i18n::tr("Remove from Liked Songs") } else { crate::i18n::tr("Add to Liked Songs") }).clicked() {
         app.actions.push(Action::ToggleLike(t.clone()));
         ui.close_menu();
     }
-    ui.menu_button("Add to playlist", |ui| {
+    ui.menu_button(crate::i18n::tr("Add to playlist"), |ui| {
         compact_menu(ui);
-        if ui.button("+  New playlist").clicked() {
+        if ui.button(crate::i18n::tr("+  New playlist")).clicked() {
             app.ui_new_playlist = Some((String::new(), Some(t.clone())));
             ui.close_menu();
         }
         ui.separator();
         let lists: Vec<(String, String)> = app.store.playlists.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
         if lists.is_empty() {
-            ui.label(egui::RichText::new("No playlists yet").color(SUB));
+            ui.label(egui::RichText::new(crate::i18n::tr("No playlists yet")).color(theme::muted()));
         }
         for (id, name) in lists {
             if ui.button(name).clicked() {
@@ -535,23 +611,23 @@ pub fn song_menu(ui: &mut Ui, app: &mut App, t: &Track, ctx: &RowContext) {
             }
         }
     });
-    if ui.button("Add to queue").clicked() {
+    if ui.button(crate::i18n::tr("Add to queue")).clicked() {
         app.actions.push(Action::AddQueue(t.clone()));
         ui.close_menu();
     }
     // Inside a playlist: keep the song in the list but have playback skip it.
     if let Some((pid, pname)) = app.hide_scope.clone() {
         let hidden = app.store.is_hidden(&pid, &t.key());
-        if ui.button(if hidden { "Show in this playlist" } else { "Hide in this playlist" }).clicked() {
+        if ui.button(if hidden { crate::i18n::tr("Show in this playlist") } else { crate::i18n::tr("Hide in this playlist") }).clicked() {
             app.actions.push(Action::HideInPlaylist(pid, pname, t.clone(), !hidden));
             ui.close_menu();
         }
     }
-    if ui.button("Play next").clicked() {
+    if ui.button(crate::i18n::tr("Play next")).clicked() {
         app.actions.push(Action::PlayNext(t.clone()));
         ui.close_menu();
     }
-    if t.video_id().is_some() && ui.button("Start radio").clicked() {
+    if t.video_id().is_some() && ui.button(crate::i18n::tr("Start radio")).clicked() {
         app.actions.push(Action::StartRadio(t.clone()));
         ui.close_menu();
     }
@@ -560,48 +636,48 @@ pub fn song_menu(ui: &mut Ui, app: &mut App, t: &Track, ctx: &RowContext) {
         let downloaded = app.store.download_for(t).is_some();
         let busy = app.downloading.iter().any(|x| x.key() == t.key());
         if busy {
-            ui.label(egui::RichText::new("Downloading…").color(SUB));
+            ui.label(egui::RichText::new(crate::i18n::tr("Downloading…")).color(theme::muted()));
         } else if downloaded {
-            if ui.button("Downloaded — remove").clicked() {
+            if ui.button(crate::i18n::tr("Downloaded — remove")).clicked() {
                 app.actions.push(Action::RemoveDownload(t.clone()));
                 ui.close_menu();
             }
-        } else if ui.button("Download").clicked() {
+        } else if ui.button(crate::i18n::tr("Download")).clicked() {
             app.actions.push(Action::Download(t.clone()));
             ui.close_menu();
         }
     }
-    if t.album_id.is_some() && ui.button("Go to album").clicked() {
+    if t.album_id.is_some() && ui.button(crate::i18n::tr("Go to album")).clicked() {
         app.actions.push(Action::GoAlbum(t.clone()));
         ui.close_menu();
     }
-    if !t.artist.is_empty() && ui.button("Go to artist").clicked() {
+    if !t.artist.is_empty() && ui.button(crate::i18n::tr("Go to artist")).clicked() {
         app.actions.push(Action::GoArtist(t.clone()));
         ui.close_menu();
     }
-    if ui.button(if t.video_id().is_some() { "Share (copy link)" } else { "Copy file location" }).clicked() {
+    if ui.button(if t.video_id().is_some() { crate::i18n::tr("Share (copy link)") } else { crate::i18n::tr("Copy file location") }).clicked() {
         app.actions.push(Action::Share(t.share_link()));
         ui.close_menu();
     }
-    ui.menu_button("Alternative stream", |ui| alt_stream_menu(ui, app, t));
+    ui.menu_button(crate::i18n::tr("Alternative stream"), |ui| alt_stream_menu(ui, app, t));
     match ctx {
         RowContext::UserPlaylist(pid, i) => {
             ui.separator();
-            if ui.button("Remove from this playlist").clicked() {
+            if ui.button(crate::i18n::tr("Remove from this playlist")).clicked() {
                 app.actions.push(Action::RemoveFromPlaylist(pid.to_string(), *i));
                 ui.close_menu();
             }
         }
         RowContext::Queue(i) => {
             ui.separator();
-            if ui.button("Remove from queue").clicked() {
+            if ui.button(crate::i18n::tr("Remove from queue")).clicked() {
                 app.actions.push(Action::RemoveFromQueue(*i));
                 ui.close_menu();
             }
         }
         RowContext::Local => {
             ui.separator();
-            if ui.button("Remove from Local files").clicked() {
+            if ui.button(crate::i18n::tr("Remove from Local files")).clicked() {
                 app.actions.push(Action::RemoveLocal(t.clone()));
                 ui.close_menu();
             }
@@ -614,32 +690,32 @@ pub fn alt_stream_menu(ui: &mut Ui, app: &mut App, t: &Track) {
     compact_menu(ui);
     match app.store.alt_streams.get(&t.key()) {
         Some(AltStream::YouTube(id)) => {
-            ui.label(egui::RichText::new(format!("Current: YouTube video {id}")).color(SUB));
+            ui.label(egui::RichText::new(crate::i18n::trf("Current: YouTube video {}", &[&id])).color(theme::muted()));
         }
         Some(AltStream::Local(p)) => {
             let name = std::path::Path::new(p).file_name().and_then(|n| n.to_str()).unwrap_or(p);
-            ui.label(egui::RichText::new(format!("Current: local file {name}")).color(SUB));
+            ui.label(egui::RichText::new(crate::i18n::trf("Current: local file {}", &[&name])).color(theme::muted()));
         }
         None => {
-            ui.label(egui::RichText::new("No alternative stream set").color(SUB));
+            ui.label(egui::RichText::new(crate::i18n::tr("No alternative stream set")).color(theme::muted()));
         }
     }
-    if ui.button("Use YouTube…").clicked() {
+    if ui.button(crate::i18n::tr("Use YouTube…")).clicked() {
         app.ui_alt_link = Some((t.clone(), String::new()));
         ui.close_menu();
     }
-    if ui.button("Use local audio file…").clicked() {
+    if ui.button(crate::i18n::tr("Use local audio file…")).clicked() {
         let track = t.clone();
         ui.close_menu();
         if let Some(p) = rfd::FileDialog::new()
-            .set_title("Choose an audio file")
-            .add_filter("Audio", &crate::local::EXTENSIONS)
+            .set_title(crate::i18n::tr("Choose an audio file"))
+            .add_filter(crate::i18n::tr("Audio"), &crate::local::EXTENSIONS)
             .pick_file()
         {
             app.actions.push(Action::SetAlt(track, AltStream::Local(p.to_string_lossy().into_owned())));
         }
     }
-    if app.store.alt_streams.contains_key(&t.key()) && ui.button("Clear alternative stream").clicked() {
+    if app.store.alt_streams.contains_key(&t.key()) && ui.button(crate::i18n::tr("Clear alternative stream")).clicked() {
         app.actions.push(Action::ClearAlt(t.clone()));
         ui.close_menu();
     }
@@ -657,7 +733,7 @@ pub struct RowOpts<'a> {
 /// One song in a list. Returns true when it was clicked to play.
 pub fn track_row(ui: &mut Ui, app: &mut App, t: &Track, opts: RowOpts) -> bool {
     let w = ui.available_width();
-    let h = 56.0;
+    let h = theme::row_height();
     // No gap between rows, so the hover highlight stays continuous when the pointer moves down.
     let gap = ui.spacing().item_spacing.y;
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -673,7 +749,16 @@ pub fn track_row(ui: &mut Ui, app: &mut App, t: &Track, opts: RowOpts) -> bool {
     let fade = |c: Color32| if hidden { c.gamma_multiply(0.38) } else { c };
     // The grey highlight is only for the row under the pointer; the song playing is marked by its green title.
     if hovered {
-        ui.painter().rect_filled(rect, 4.0, Color32::from_white_alpha(16));
+        ui.painter().rect_filled(rect, 4.0, theme::overlay(16));
+    }
+    match theme::lists() {
+        1 => {
+            ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0_f32, theme::overlay(22)));
+        }
+        2 if opts.number.is_some_and(|n| n % 2 == 0) => {
+            ui.painter().rect_filled(rect, 4.0, theme::overlay(8));
+        }
+        _ => {}
     }
     // Songs on screen are lined up to be fetched (the first ones first), so most clicks play at once.
     if ui.is_rect_visible(rect) {
@@ -696,9 +781,9 @@ pub fn track_row(ui: &mut Ui, app: &mut App, t: &Track, opts: RowOpts) -> bool {
     }
     let mut x = rect.left() + 12.0;
     if let Some(n) = opts.number {
-        let col = if is_current { ACCENT } else { SUB };
+        let col = if is_current { theme::accent() } else { theme::muted() };
         if hovered {
-            paint_icon(ui.painter(), Rect::from_center_size(pos2(x + 10.0, rect.center().y), vec2(16.0, 16.0)), if is_current && app.status.playing { Icon::Pause } else { Icon::Play }, TEXT);
+            paint_icon(ui.painter(), Rect::from_center_size(pos2(x + 10.0, rect.center().y), vec2(16.0, 16.0)), if is_current && app.status.playing { Icon::Pause } else { Icon::Play }, theme::text());
         } else if is_current && app.status.playing {
             // Animated equalizer bars while it plays; when paused the number stays, in green.
             let t = ui.input(|i| i.time) as f32;
@@ -706,7 +791,7 @@ pub fn track_row(ui: &mut Ui, app: &mut App, t: &Track, opts: RowOpts) -> bool {
             for k in 0..3 {
                 let hgt = if playing { 4.0 + 9.0 * (0.5 + 0.5 * (t * 6.0 + k as f32 * 2.1).sin()) } else { 7.0 };
                 let bx = x + 4.0 + k as f32 * 5.0;
-                ui.painter().rect_filled(Rect::from_min_max(pos2(bx, rect.center().y + 7.0 - hgt), pos2(bx + 3.0, rect.center().y + 7.0)), 1.0, ACCENT);
+                ui.painter().rect_filled(Rect::from_min_max(pos2(bx, rect.center().y + 7.0 - hgt), pos2(bx + 3.0, rect.center().y + 7.0)), 1.0, theme::accent());
             }
             if playing {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
@@ -728,13 +813,13 @@ pub fn track_row(ui: &mut Ui, app: &mut App, t: &Track, opts: RowOpts) -> bool {
     let right_reserved = if t.duration_ms > 0 { 150.0 } else { 80.0 };
     let album_w = if opts.show_album && w > 760.0 { (w * 0.28).min(320.0) } else { 0.0 };
     let title_w = (rect.right() - right_reserved - album_w - x - 12.0).max(60.0);
-    let title_col = fade(if is_current { ACCENT } else { TEXT });
+    let title_col = fade(if is_current { theme::accent() } else { theme::text() });
     text_trunc(ui, pos2(x, rect.center().y - 1.0), &t.title, reg(15.0), title_col, title_w, Align2::LEFT_BOTTOM);
-    let sub = if app.store.download_for(t).is_some() { format!("Downloaded · {}", t.artist) } else { t.artist.clone() };
-    text_trunc(ui, pos2(x, rect.center().y + 2.0), if sub.is_empty() { "Unknown artist" } else { &sub }, reg(13.0), fade(SUB), title_w, Align2::LEFT_TOP);
+    let sub = if app.store.download_for(t).is_some() { crate::i18n::trf("Downloaded · {}", &[&(t.artist)]) } else { t.artist.clone() };
+    text_trunc(ui, pos2(x, rect.center().y + 2.0), if sub.is_empty() { crate::i18n::tr("Unknown artist") } else { &sub }, reg(13.0), fade(theme::muted()), title_w, Align2::LEFT_TOP);
     if album_w > 0.0 {
         let ax = rect.right() - right_reserved - album_w;
-        text_trunc(ui, pos2(ax, rect.center().y), &t.album, reg(13.0), fade(SUB), album_w - 16.0, Align2::LEFT_CENTER);
+        text_trunc(ui, pos2(ax, rect.center().y), &t.album, reg(13.0), fade(theme::muted()), album_w - 16.0, Align2::LEFT_CENTER);
     }
     // Right side: heart, duration, more.
     let liked = app.store.is_liked(t);
@@ -749,7 +834,7 @@ pub fn track_row(ui: &mut Ui, app: &mut App, t: &Track, opts: RowOpts) -> bool {
         clicked_other = true;
     }
     if t.duration_ms > 0 {
-        ui.painter().text(pos2(rect.right() - 62.0, rect.center().y), Align2::RIGHT_CENTER, format_ms(t.duration_ms), reg(13.0), fade(SUB));
+        ui.painter().text(pos2(rect.right() - 62.0, rect.center().y), Align2::RIGHT_CENTER, format_ms(t.duration_ms), reg(13.0), fade(theme::muted()));
     }
     // A hidden song shows a red "−" on hover: click it to show the song in the playlist again.
     if hidden && hovered {
@@ -760,7 +845,7 @@ pub fn track_row(ui: &mut Ui, app: &mut App, t: &Track, opts: RowOpts) -> bool {
             let c = mr.center();
             ui.painter().circle_stroke(c, 7.5, Stroke::new(1.5_f32, red));
             ui.painter().line_segment([c + vec2(-3.5, 0.0), c + vec2(3.5, 0.0)], Stroke::new(1.5_f32, red));
-            if mresp.on_hover_text("Show in this playlist").clicked() {
+            if mresp.on_hover_text(crate::i18n::tr("Show in this playlist")).clicked() {
                 app.actions.push(Action::HideInPlaylist(pid, pname, t.clone(), false));
                 clicked_other = true;
             }
@@ -783,7 +868,7 @@ pub fn track_row(ui: &mut Ui, app: &mut App, t: &Track, opts: RowOpts) -> bool {
             st.expansion = 0.0;
         }
     }
-    more_ui.visuals_mut().widgets.inactive.fg_stroke = Stroke::new(1.0_f32, if hovered { TEXT } else { DIM });
+    more_ui.visuals_mut().widgets.inactive.fg_stroke = Stroke::new(1.0_f32, if hovered { theme::text() } else { theme::dim() });
     let more = more_ui
         .menu_button(egui::RichText::new("   ").font(reg(13.0)), |ui| {
             song_menu(ui, app, t, &ctx);
@@ -791,7 +876,7 @@ pub fn track_row(ui: &mut Ui, app: &mut App, t: &Track, opts: RowOpts) -> bool {
         .response;
     // Three dots drawn as shapes: the "⋯" character is missing from the Windows and macOS system fonts
     // and showed as an empty square there.
-    paint_icon(ui.painter(), Rect::from_center_size(more_rect.center(), vec2(16.0, 16.0)), Icon::More, if hovered || more.hovered() { TEXT } else { DIM });
+    paint_icon(ui.painter(), Rect::from_center_size(more_rect.center(), vec2(16.0, 16.0)), Icon::More, if hovered || more.hovered() { theme::text() } else { theme::dim() });
     if more.clicked() || more.hovered() {
         clicked_other = clicked_other || more.clicked();
     }
@@ -843,7 +928,7 @@ pub fn card(ui: &mut Ui, app: &mut App, it: &Item, width: f32) -> (bool, bool) {
         }
     }
     if hovered {
-        ui.painter().rect_filled(rect, 8.0, CARD_HOVER);
+        ui.painter().rect_filled(rect, theme::card_radius(), theme::raised());
     }
     let pad = 10.0;
     let img = Rect::from_min_size(rect.min + vec2(pad, pad), vec2(width - pad * 2.0, width - pad * 2.0));
@@ -858,39 +943,39 @@ pub fn card(ui: &mut Ui, app: &mut App, it: &Item, width: f32) -> (bool, bool) {
     let pr = Rect::from_center_size(img.right_bottom() - vec2(26.0, 26.0), vec2(44.0, 44.0));
     let p = ui.interact(pr, ui.id().with(("cardplay", &it.id, rect.left() as i32)), Sense::click());
     if hovered {
-        ui.painter().circle_filled(pr.center(), if p.hovered() { 23.5 } else { 22.0 }, ACCENT);
-        paint_icon(ui.painter(), pr.shrink(13.0), Icon::Play, Color32::BLACK);
+        ui.painter().circle_filled(pr.center(), if p.hovered() { 23.5 } else { 22.0 }, theme::play_bg());
+        paint_icon(ui.painter(), pr.shrink(13.0), Icon::Play, theme::play_color());
         if p.clicked() {
             play = true;
         }
     }
-    text_trunc(ui, pos2(rect.left() + pad, img.bottom() + 10.0), &it.title, bold(14.0), TEXT, width - pad * 2.0, Align2::LEFT_TOP);
-    let sub = if it.subtitle.is_empty() { it.kind.label().to_string() } else { it.subtitle.clone() };
-    let mut job = egui::text::LayoutJob::simple(sub, reg(12.5), SUB, width - pad * 2.0);
+    text_trunc(ui, pos2(rect.left() + pad, img.bottom() + 10.0), &it.title, bold(14.0), theme::text(), width - pad * 2.0, Align2::LEFT_TOP);
+    let sub = if it.subtitle.is_empty() { crate::i18n::tr(it.kind.label()).to_string() } else { crate::i18n::sub(&it.subtitle) };
+    let mut job = egui::text::LayoutJob::simple(sub, reg(12.5), theme::muted(), width - pad * 2.0);
     job.wrap.max_rows = 2;
     job.wrap.overflow_character = Some('…');
     let galley = ui.fonts(|f| f.layout_job(job));
-    ui.painter().galley(pos2(rect.left() + pad, img.bottom() + 30.0), galley, SUB);
+    ui.painter().galley(pos2(rect.left() + pad, img.bottom() + 30.0), galley, theme::muted());
     let tr = it.track.clone();
     resp.context_menu(|ui| {
         if let Some(t) = tr {
             song_menu(ui, app, &t, &RowContext::Plain);
         } else {
-            if ui.button("Play").clicked() {
+            if ui.button(crate::i18n::tr("Play")).clicked() {
                 app.actions.push(Action::PlayItem(it.clone(), false));
                 ui.close_menu();
             }
-            if ui.button("Shuffle play").clicked() {
+            if ui.button(crate::i18n::tr("Shuffle play")).clicked() {
                 app.actions.push(Action::PlayItem(it.clone(), true));
                 ui.close_menu();
             }
             if matches!(it.kind, ItemKind::Album | ItemKind::Playlist | ItemKind::Artist) && it.id != "liked" {
                 let saved = app.store.is_saved(&it.kind, &it.id);
                 let label = match (&it.kind, saved) {
-                    (ItemKind::Artist, true) => "Unfollow",
-                    (ItemKind::Artist, false) => "Follow",
-                    (_, true) => "Remove from Library",
-                    (_, false) => "Add to Library",
+                    (ItemKind::Artist, true) => crate::i18n::tr("Unfollow"),
+                    (ItemKind::Artist, false) => crate::i18n::tr("Follow"),
+                    (_, true) => crate::i18n::tr("Remove from Library"),
+                    (_, false) => crate::i18n::tr("Add to Library"),
                 };
                 if ui.button(label).clicked() {
                     app.actions.push(Action::ToggleSaved(it.clone()));
@@ -929,14 +1014,14 @@ pub fn shelf_with(ui: &mut Ui, app: &mut App, label: Option<&str>, title: &str, 
     let mut open: bool = ui.data(|d| d.get_temp(key)).unwrap_or(false);
     ui.add_space(20.0);
     if let Some(l) = label {
-        ui.label(egui::RichText::new(l).size(11.0).color(SUB));
+        ui.label(egui::RichText::new(l).size(11.0).color(theme::muted()));
     }
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(title).font(bold(22.0)).color(TEXT));
+        ui.label(egui::RichText::new(theme::title(title)).font(bold(22.0)).color(theme::text()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if n > 5 {
-                let t = if open { "Show less" } else { "Show all" };
-                let r = ui.add(egui::Label::new(egui::RichText::new(t).font(bold(13.0)).color(SUB)).sense(Sense::click()));
+                let t = if open { crate::i18n::tr("Show less") } else { crate::i18n::tr("Show all") };
+                let r = ui.add(egui::Label::new(egui::RichText::new(t).font(bold(13.0)).color(theme::muted())).sense(Sense::click()));
                 if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     open = !open;
                 }
@@ -946,7 +1031,7 @@ pub fn shelf_with(ui: &mut Ui, app: &mut App, label: Option<&str>, title: &str, 
     ui.add_space(4.0);
     if open {
         let w = ui.available_width();
-        let per_row = ((w / 176.0).floor() as usize).max(2);
+        let per_row = ((w / (theme::cover_size() - 14.0)).floor() as usize).max(2);
         let cw = w / per_row as f32 - 4.0;
         let mut i = 0;
         while i < n {
@@ -965,7 +1050,7 @@ pub fn shelf_with(ui: &mut Ui, app: &mut App, label: Option<&str>, title: &str, 
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 for i in 0..n {
-                    draw(ui, app, i, 172.0);
+                    draw(ui, app, i, theme::cover_size() - 18.0);
                 }
             });
         });
@@ -978,7 +1063,7 @@ pub fn radio_card(ui: &mut Ui, app: &mut App, t: &Track, width: f32) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, width + 56.0), Sense::click());
     let hovered = ui.rect_contains_pointer(rect);
     if hovered {
-        ui.painter().rect_filled(rect, 8.0, CARD_HOVER);
+        ui.painter().rect_filled(rect, theme::card_radius(), theme::raised());
     }
     let pad = 10.0;
     let img = Rect::from_min_size(rect.min + vec2(pad, pad), vec2(width - pad * 2.0, width - pad * 2.0));
@@ -992,18 +1077,18 @@ pub fn radio_card(ui: &mut Ui, app: &mut App, t: &Track, width: f32) -> bool {
     paint_cover(ui, &mut app.images, key.as_deref(), cover, d / 2.0, &t.artist);
     if hovered {
         let pr = Rect::from_center_size(img.right_bottom() - vec2(26.0, 26.0), vec2(44.0, 44.0));
-        ui.painter().circle_filled(pr.center(), 22.0, ACCENT);
-        paint_icon(ui.painter(), pr.shrink(13.0), Icon::Play, Color32::BLACK);
+        ui.painter().circle_filled(pr.center(), 22.0, theme::play_bg());
+        paint_icon(ui.painter(), pr.shrink(13.0), Icon::Play, theme::play_color());
     }
-    text_trunc(ui, pos2(rect.left() + pad, img.bottom() + 10.0), &format!("{} Radio", t.artist), bold(14.0), TEXT, width - pad * 2.0, Align2::LEFT_TOP);
-    text_trunc(ui, pos2(rect.left() + pad, img.bottom() + 30.0), &format!("With {} and more", t.title), reg(12.5), SUB, width - pad * 2.0, Align2::LEFT_TOP);
+    text_trunc(ui, pos2(rect.left() + pad, img.bottom() + 10.0), &crate::i18n::trf("{} Radio", &[&(t.artist)]), bold(14.0), theme::text(), width - pad * 2.0, Align2::LEFT_TOP);
+    text_trunc(ui, pos2(rect.left() + pad, img.bottom() + 30.0), &crate::i18n::trf("With {} and more", &[&(t.title)]), reg(12.5), theme::muted(), width - pad * 2.0, Align2::LEFT_TOP);
     resp.clicked()
 }
 
 /// A grid of cards that wraps to the available width.
 pub fn card_grid(ui: &mut Ui, app: &mut App, items: &[Item]) {
     let w = ui.available_width();
-    let per_row = ((w / 190.0).floor() as usize).max(2);
+    let per_row = ((w / theme::cover_size()).floor() as usize).max(2);
     let cw = w / per_row as f32 - 4.0;
     for chunk in items.chunks(per_row) {
         ui.horizontal(|ui| {
@@ -1036,16 +1121,16 @@ pub fn spinner_arc(ui: &Ui, c: egui::Pos2, r: f32, color: Color32) {
 pub fn spinner_text(ui: &mut Ui, text: &str) {
     ui.add_space(30.0);
     ui.horizontal(|ui| {
-        ui.add(egui::Spinner::new().size(18.0).color(ACCENT));
-        ui.label(egui::RichText::new(crate::shaping::for_display(text).into_owned()).color(SUB));
+        ui.add(egui::Spinner::new().size(18.0).color(theme::accent()));
+        ui.label(egui::RichText::new(crate::shaping::for_display(text).into_owned()).color(theme::muted()));
     });
 }
 
 pub fn error_box(ui: &mut Ui, text: &str) -> bool {
     ui.add_space(30.0);
-    ui.label(egui::RichText::new(crate::shaping::for_display(text).into_owned()).color(SUB));
+    ui.label(egui::RichText::new(crate::shaping::for_display(text).into_owned()).color(theme::muted()));
     ui.add_space(6.0);
-    outline_button(ui, "Try again").clicked()
+    outline_button(ui, crate::i18n::tr("Try again")).clicked()
 }
 
 /// Seek/volume bar. Returns the new fraction while dragged or clicked.
@@ -1053,7 +1138,7 @@ pub fn bar(ui: &mut Ui, width: f32, frac: f32, id: &str) -> Option<f32> {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 16.0), Sense::click_and_drag());
     let track = Rect::from_center_size(rect.center(), vec2(width, 4.0));
     let active = resp.hovered() || resp.dragged();
-    ui.painter().rect_filled(track, 2.0, Color32::from_rgb(0x4D, 0x4D, 0x4D));
+    ui.painter().rect_filled(track, 2.0, theme::grey(0x4D));
     let mut f = frac.clamp(0.0, 1.0);
     let mut out = None;
     if let Some(p) = resp.interact_pointer_pos() {
@@ -1063,9 +1148,9 @@ pub fn bar(ui: &mut Ui, width: f32, frac: f32, id: &str) -> Option<f32> {
         }
     }
     let fill = Rect::from_min_max(track.min, pos2(track.left() + track.width() * f, track.max.y));
-    ui.painter().rect_filled(fill, 2.0, if active { ACCENT } else { TEXT });
+    ui.painter().rect_filled(fill, 2.0, if active { theme::accent() } else { theme::text() });
     if active {
-        ui.painter().circle_filled(pos2(fill.right(), track.center().y), 6.0, TEXT);
+        ui.painter().circle_filled(pos2(fill.right(), track.center().y), 6.0, theme::text());
     }
     let _ = id;
     out

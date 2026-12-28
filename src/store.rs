@@ -25,18 +25,18 @@ impl Quality {
     pub const ALL: [Quality; 4] = [Quality::Low, Quality::Normal, Quality::High, Quality::Lossless];
     pub fn label(&self) -> &'static str {
         match self {
-            Quality::Low => "Low",
-            Quality::Normal => "Normal",
-            Quality::High => "High",
-            Quality::Lossless => "Lossless",
+            Quality::Low => crate::i18n::tr("Low"),
+            Quality::Normal => crate::i18n::tr("Normal"),
+            Quality::High => crate::i18n::tr("High"),
+            Quality::Lossless => crate::i18n::tr("Lossless"),
         }
     }
     pub fn detail(&self) -> &'static str {
         match self {
-            Quality::Low => "Data saver — smallest size",
-            Quality::Normal => "Balanced for the network",
-            Quality::High => "Best compressed quality",
-            Quality::Lossless => "FLAC when available, else High",
+            Quality::Low => crate::i18n::tr("Data saver — smallest size"),
+            Quality::Normal => crate::i18n::tr("Balanced for the network"),
+            Quality::High => crate::i18n::tr("Best compressed quality"),
+            Quality::Lossless => crate::i18n::tr("FLAC when available, else High"),
         }
     }
     /// yt-dlp format choice for this quality (m4a first: it plays without extra tools).
@@ -64,6 +64,11 @@ pub struct Settings {
     pub video_fallback: bool,
     pub library_grid: bool,
     pub lyric_translate_lang: String,
+    /// The app's language code; empty = the computer's language.
+    pub language: String,
+    /// The theme's name; empty = Senthym's own look.
+    pub theme: String,
+    pub layout: crate::layout::Layout,
     pub autoplay_radio: bool,
     /// Look for a newer Senthym release on GitHub when the app starts.
     pub check_updates: bool,
@@ -83,7 +88,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let music = dirs::audio_dir().unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join("Music"));
+        let music = dirs::audio_dir().unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join(crate::i18n::tr("Music")));
         Settings {
             stream_quality: Quality::High,
             download_quality: Quality::High,
@@ -94,6 +99,9 @@ impl Default for Settings {
             video_fallback: true,
             library_grid: false,
             lyric_translate_lang: String::new(),
+            language: String::new(),
+            theme: String::new(),
+            layout: Default::default(),
             autoplay_radio: true,
             check_updates: true,
             update_dismissed: String::new(),
@@ -440,7 +448,7 @@ impl Store {
 
     pub fn new_playlist(&mut self, name: &str) -> String {
         let id = format!("local-{}", chrono::Local::now().timestamp_millis());
-        let name = if name.trim().is_empty() { format!("My Playlist #{}", self.playlists.len() + 1) } else { name.trim().to_string() };
+        let name = if name.trim().is_empty() { crate::i18n::trf("My Playlist #{}", &[&(self.playlists.len() + 1)]) } else { name.trim().to_string() };
         self.playlists.insert(0, UserPlaylist { id: id.clone(), name, tracks: vec![], created: chrono::Local::now().timestamp_millis(), cover: None, description: String::new() });
         id
     }

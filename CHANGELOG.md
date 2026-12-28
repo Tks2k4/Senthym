@@ -2,6 +2,23 @@
 
 All notable changes to Senthym. Newest first within each group.
 
+## 1.2 — 2026-12-28
+
+### Added
+- Choose where the song cache is kept (Settings → Music source → Cache folder), for example on another disk. Senthym makes its own "Senthym Cache" folder inside the one you pick and moves your saved songs there; "Use default" moves them back. If that disk isn't connected, the default folder is used until it is.
+- Your own background image in custom themes (Settings → Appearance → Customize → Background image), with a strength setting.
+- The library and now-playing panels can be made wider or shorter while docked on a side, with handles that show where to pull.
+- macOS: what's playing shows in Control Centre and on the lock screen, and media keys and headphone buttons control Senthym (Now Playing).
+- Choosing another theme puts every panel back where that theme places it.
+- Panels fit whatever shape you give them: the library becomes a row, list or grid, a narrow player stacks its parts, and now playing shows everything in one column or side by side.
+- "Reset theme" (Settings → Appearance) puts the selected theme back to its original look, with every panel back in its place and at its usual size.
+- Resize the player: drag its edge when docked, or its corner when floating (other floating panels too). A double-click gives the usual size back.
+- Senthym Glass, a floating-glass theme with a glow from the current cover, navigation in the library panel and a floating player, plus sixteen more original themes from light and soft to square and compact.
+- Drag panels with the mouse: grab the grip that appears on the library, now playing, player or search bar and drop it anywhere to float it, or right at an edge to dock it. Ctrl+E shows all of them at once, and home sections can be dragged by name there.
+- Rearrange Senthym (Settings → Arrange): reorder and hide the parts of the home page, the now-playing panel, the library shortcuts and the player bar, choose which buttons show, put the player at the top or bottom and the panels left or right, and drag a panel's edge to resize it.
+- Themes (Settings → Appearance): over 100 built in, and every colour, corner, spacing, size, the player and library position, font and wallpaper can be changed and saved as your own theme. Theme files can be shared and imported; see [THEMES.md](THEMES.md). Senthym's own look is unchanged and remains the default.
+- Senthym in 12 languages: English (default), Português, Español, Français, Norsk, Svenska, Nederlands, Italiano, Українська, 中文, 한국어 and 日本語. It follows the computer's language on first start and can be changed in Settings → Language; when the computer's language isn't one of these, Senthym stays in English and Settings asks you to pick. Song titles and the names of YouTube Music's shelves and playlists come from the services and are not translated.
+
 ## 1.1.8 — 2026-12-21
 
 ### Added

@@ -22,7 +22,7 @@ pub fn soundcloud_search(query: &str) -> Result<Vec<Item>, String> {
         .args(["-q", "--no-warnings", "--flat-playlist", "-J", &format!("scsearch25:{query}")])
         .output()
         .map_err(|e| e.to_string())?;
-    let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| "SoundCloud didn't answer".to_string())?;
+    let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| crate::i18n::tr("SoundCloud didn't answer").to_string())?;
     let mut items = vec![];
     for e in v["entries"].as_array().cloned().unwrap_or_default() {
         let dur = e["duration"].as_f64().unwrap_or(0.0);
@@ -105,7 +105,7 @@ pub fn connect_google(browser: &str) -> Result<(), String> {
     if text.is_empty() {
         let _ = std::fs::remove_file(&fresh);
         let err = String::from_utf8_lossy(&out.stderr);
-        let line = err.lines().filter(|l| l.contains("ERROR")).last().unwrap_or("couldn't read the browser's sign-in").replace("ERROR: ", "");
+        let line = err.lines().filter(|l| l.contains("ERROR")).last().unwrap_or(crate::i18n::tr("couldn't read the browser's sign-in")).replace("ERROR: ", "");
         return Err(crate::helper::browser_help(browser, &line));
     }
     #[cfg(unix)]
@@ -114,13 +114,13 @@ pub fn connect_google(browser: &str) -> Result<(), String> {
         let _ = std::fs::set_permissions(&fresh, std::fs::Permissions::from_mode(0o600));
     }
     let checked = parse_session(&text, chrono::Utc::now().timestamp())
-        .ok_or_else(|| NO_SIGN_IN.to_string())
+        .ok_or_else(|| crate::i18n::tr(NO_SIGN_IN).to_string())
         .and_then(|s| check_signed_in(&s).map(|()| s));
     let session = match checked {
         Ok(s) if SIGN_OUTS.load(Ordering::SeqCst) == sign_outs => s,
         other => {
             let _ = std::fs::remove_file(&fresh);
-            return Err(other.err().unwrap_or_else(|| "Signed out".into()));
+            return Err(other.err().unwrap_or_else(|| crate::i18n::tr("Signed out").into()));
         }
     };
     std::fs::rename(&fresh, &path).map_err(|e| e.to_string())?;
@@ -159,7 +159,7 @@ fn check_signed_in(session: &GoogleSession) -> Result<(), String> {
     if v.contains("activeAccountHeaderRenderer") || (v.contains("accountName") && !v.contains("Sign in")) {
         Ok(())
     } else {
-        Err(NOT_SIGNED_IN.into())
+        Err(crate::i18n::tr(NOT_SIGNED_IN).into())
     }
 }
 
@@ -192,7 +192,7 @@ fn parse_session(text: &str, now: i64) -> Option<GoogleSession> {
 
 /// Load a previously saved sign-in; Err when there is none or it has no Google session.
 pub fn load_google() -> Result<(), String> {
-    let text = std::fs::read_to_string(cookie_file()).map_err(|_| "Not signed in with Google".to_string())?;
+    let text = std::fs::read_to_string(cookie_file()).map_err(|_| crate::i18n::tr("Not signed in with Google").to_string())?;
     // (Expired entries are kept here: an old sign-in still counts as connected, so it can be renewed.)
     let session = parse_session(&text, 0);
     let found = session.is_some();
@@ -200,7 +200,7 @@ pub fn load_google() -> Result<(), String> {
     if found {
         Ok(())
     } else {
-        Err(NO_SIGN_IN.into())
+        Err(crate::i18n::tr(NO_SIGN_IN).into())
     }
 }
 
@@ -241,7 +241,7 @@ pub struct GoogleLibrary {
 /// The signed-in account's YouTube Music library.
 pub fn google_library() -> Result<GoogleLibrary, String> {
     if !google_connected() {
-        return Err("Not signed in with Google".into());
+        return Err(crate::i18n::tr("Not signed in with Google").into());
     }
     // A stale sign-in gets an empty, signed-out library rather than an error: renew it and ask again.
     let result = match fetch_google_library() {
@@ -250,7 +250,7 @@ pub fn google_library() -> Result<GoogleLibrary, String> {
     };
     let session = SESSION.lock().unwrap().clone();
     let rejected = result.is_err()
-        && session.map(|s| matches!(check_signed_in(&s), Err(e) if e == NOT_SIGNED_IN || e == crate::ytm::SIGN_IN_REFUSED)).unwrap_or(false);
+        && session.map(|s| matches!(check_signed_in(&s), Err(e) if e == crate::i18n::tr(NOT_SIGNED_IN) || e == crate::i18n::tr(crate::ytm::SIGN_IN_REFUSED))).unwrap_or(false);
     REJECTED.store(rejected, Ordering::SeqCst);
     result
 }
@@ -262,7 +262,7 @@ fn fetch_google_library() -> Result<GoogleLibrary, String> {
     let albums: Vec<Item> = grid("FEmusic_liked_albums").into_iter().filter(|i| i.kind == ItemKind::Album).collect();
     let artists: Vec<Item> = grid("FEmusic_library_corporate_artists").into_iter().filter(|i| i.kind == ItemKind::Artist).collect();
     if liked.is_empty() && playlists.is_empty() && albums.is_empty() && artists.is_empty() {
-        return Err("YouTube Music didn't return a library for this account. Check you're signed in to music.youtube.com in that browser.".into());
+        return Err(crate::i18n::tr("YouTube Music didn't return a library for this account. Check you're signed in to music.youtube.com in that browser.").into());
     }
     Ok(GoogleLibrary { liked, liked_complete, playlists, albums, artists })
 }

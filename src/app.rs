@@ -61,12 +61,12 @@ impl SearchTab {
     pub const ALL: [SearchTab; 6] = [SearchTab::Top, SearchTab::Songs, SearchTab::Albums, SearchTab::Artists, SearchTab::Playlists, SearchTab::Videos];
     pub fn label(&self) -> &'static str {
         match self {
-            SearchTab::Top => "All",
-            SearchTab::Songs => "Songs",
-            SearchTab::Albums => "Albums",
-            SearchTab::Artists => "Artists",
-            SearchTab::Playlists => "Playlists",
-            SearchTab::Videos => "Videos",
+            SearchTab::Top => crate::i18n::tr("All"),
+            SearchTab::Songs => crate::i18n::tr("Songs"),
+            SearchTab::Albums => crate::i18n::tr("Albums"),
+            SearchTab::Artists => crate::i18n::tr("Artists"),
+            SearchTab::Playlists => crate::i18n::tr("Playlists"),
+            SearchTab::Videos => crate::i18n::tr("Videos"),
         }
     }
     fn filter(&self) -> Option<&'static str> {
@@ -98,6 +98,8 @@ enum RadioPurpose {
 }
 
 enum Msg {
+    /// The songs were moved to the new cache folder; the number that stayed behind.
+    CacheMoved(usize),
     /// A control a media key, KDE's PlasMusic Toolbar or another MPRIS client sent over D-Bus.
     Mpris(crate::mpris::Command),
     /// A control the Windows media flyout, a hardware media key or a widget like Nock sent.
@@ -237,6 +239,8 @@ pub enum Action {
     DownloadUpdate,
     DismissUpdate,
     ClearCache,
+    /// Keep the song cache in this folder (`None`: the default place).
+    CacheFolder(Option<PathBuf>),
     Toast(String),
     SaveSettings,
 }
@@ -400,9 +404,12 @@ pub struct App {
     pub update_kind: crate::update::Kind,
     pub local_scanning: bool,
     pub cache_bytes: u64,
+    pub cache_moving: bool,
     pub actions: Vec<Action>,
 
     // screen state
+    /// Set by the Ctrl+E shortcut: turn the on-screen arrange mode on or off.
+    pub ui_toggle_arrange: bool,
     pub ui_new_playlist: Option<(String, Option<Track>)>,
     pub ui_alt_link: Option<(Track, String)>,
     pub ui_rename: Option<(String, String)>,
@@ -462,6 +469,9 @@ impl App {
     pub fn new(ctx: egui::Context, _screenshot_mode: bool, window_handle: Option<isize>) -> App {
         let (tx, rx) = channel();
         let store = Store::load();
+        crate::i18n::set(&store.settings.language);
+        crate::theme::select(&store.settings.theme);
+        crate::layout::set(&store.settings.layout);
         let engine = Engine::new();
         engine.set_volume(store.settings.volume);
         let mpris = crate::mpris::start(tx.clone(), Msg::Mpris);
@@ -551,7 +561,9 @@ impl App {
             update_kind: crate::update::Kind::detect(),
             local_scanning: false,
             cache_bytes: 0,
+            cache_moving: false,
             actions: vec![],
+            ui_toggle_arrange: false,
             ui_new_playlist: None,
             ui_alt_link: None,
             ui_rename: None,
@@ -841,7 +853,7 @@ impl App {
         self.store.sp_top.clear();
         self.store.sp_recent.clear();
         self.store.save();
-        self.toast("Logged out of Spotify");
+        self.toast(crate::i18n::tr("Logged out of Spotify"));
     }
 
     pub fn ensure_spotify_collection(&mut self, id: &str) {
@@ -924,7 +936,7 @@ impl App {
         self.store.gl_albums.clear();
         self.store.gl_artists.clear();
         self.store.save();
-        self.toast("Signed out of the Google account");
+        self.toast(crate::i18n::tr("Signed out of the Google account"));
     }
 
     pub fn check_helper(&mut self) {
@@ -954,13 +966,23 @@ impl App {
         match m {
             Msg::Mpris(cmd) => self.handle_mpris(cmd),
             Msg::Smtc(cmd) => self.handle_smtc(cmd),
+            Msg::CacheMoved(failed) => {
+                self.cache_moving = false;
+                self.cache_bytes = 0;
+                self.ready.clear();
+                if failed == 0 {
+                    self.toast(crate::i18n::tr("Cache folder changed"));
+                } else {
+                    self.toast(crate::i18n::trf("{} songs could not be moved", &[&failed]));
+                }
+            }
             Msg::SubsonicConnected(r) => {
                 self.subsonic_busy = false;
                 match r {
                     Ok(()) => {
                         self.subsonic_editing = false;
                         self.subsonic_pass.clear();
-                        self.toast("Connected to your server");
+                        self.toast(crate::i18n::tr("Connected to your server"));
                     }
                     Err(e) => self.subsonic_error = Some(e),
                 }
@@ -1045,9 +1067,9 @@ impl App {
                         self.store.toggle_saved(&it);
                         self.store.save();
                     }
-                    self.toast("Following");
+                    self.toast(crate::i18n::tr("Following"));
                 }
-                None => self.toast(&format!("Couldn't find {name}")),
+                None => self.toast(&crate::i18n::trf("Couldn't find {}", &[&name])),
             },
             Msg::RecentResolved(q, item) => {
                 // A failed lookup stays in the "tried" set, so it isn't asked again every frame.
@@ -1085,7 +1107,7 @@ impl App {
                 if gen == self.play_gen {
                     match r {
                         Ok(p) => self.apply_audio_switch(p, k),
-                        Err(e) => self.toast(format!("Couldn't switch to audio. {e}")),
+                        Err(e) => self.toast(crate::i18n::trf("Couldn't switch to audio. {}", &[&e])),
                     }
                 }
             }
@@ -1152,7 +1174,7 @@ impl App {
                             RadioPurpose::Start => {
                                 let mut q = vec![seed.clone()];
                                 q.extend(fresh.into_iter().filter(|t| t.key() != seed.key()));
-                                self.playing_from = format!("{} Radio", seed.title);
+                                self.playing_from = crate::i18n::trf("{} Radio", &[&(seed.title)]);
                                 self.playing_ctx = None;
                                 let same = self.current.as_ref().map(|c| c.key() == seed.key()).unwrap_or(false);
                                 if same && (self.status.loaded || self.loading) {
@@ -1182,7 +1204,7 @@ impl App {
                     }
                     Err(e) => {
                         if purpose != RadioPurpose::Extend {
-                            self.toast(format!("Couldn't load similar songs: {e}"));
+                            self.toast(crate::i18n::trf("Couldn't load similar songs: {}", &[&e]));
                         }
                     }
                 }
@@ -1218,7 +1240,7 @@ impl App {
                             self.loading = false;
                             self.fail_streak += 1;
                             let title = self.current.as_ref().map(|t| t.title.clone()).unwrap_or_default();
-                            self.toast(format!("Couldn't play “{title}”. {e}"));
+                            self.toast(crate::i18n::trf("Couldn't play “{}”. {}", &[&title, &e]));
                             if self.fail_streak < 3 && self.index + 1 < self.queue.len() {
                                 self.play_index(self.index + 1);
                             }
@@ -1246,9 +1268,9 @@ impl App {
                         self.store.downloads.retain(|d| d.track.key() != track.key());
                         self.store.downloads.insert(0, DownloadEntry { track: track.clone(), path, ts: chrono::Local::now().timestamp_millis() });
                         self.store.save();
-                        self.toast(format!("Downloaded “{}”", track.title));
+                        self.toast(crate::i18n::trf("Downloaded “{}”", &[&(track.title)]));
                     }
-                    Err(e) => self.toast(format!("Download failed: {e}")),
+                    Err(e) => self.toast(crate::i18n::trf("Download failed: {}", &[&e])),
                 }
                 self.next_download();
             }
@@ -1262,7 +1284,7 @@ impl App {
                     }
                 }
                 self.store.save();
-                self.toast(format!("Added {added} songs to Local files"));
+                self.toast(crate::i18n::trf("Added {} songs to Local files", &[&added]));
             }
             Msg::Helper(v) => {
                 self.helper_checked = true;
@@ -1271,14 +1293,14 @@ impl App {
             Msg::UpdateChecked(r, manual) => match r {
                 Ok(Some(rel)) => {
                     if !manual && self.store.settings.update_dismissed != rel.version {
-                        self.toast(format!("Senthym {} is available. Update it from Settings.", rel.version));
+                        self.toast(crate::i18n::trf("Senthym {} is available. Update it from Settings.", &[&(rel.version)]));
                     }
                     self.update = UpdateState::Available(rel);
                 }
                 Ok(None) => {
                     self.update = UpdateState::UpToDate;
                     if manual {
-                        self.toast("Senthym is up to date");
+                        self.toast(crate::i18n::tr("Senthym is up to date"));
                     }
                 }
                 Err(e) => {
@@ -1304,7 +1326,7 @@ impl App {
                 self.helper_busy = false;
                 match r {
                     Ok(v) => {
-                        self.toast(format!("Senthym streaming engine is up to date ({v})"));
+                        self.toast(crate::i18n::trf("Senthym streaming engine is up to date ({})", &[&v]));
                         self.helper_version = Some(v);
                     }
                     Err(e) => self.toast(e),
@@ -1314,7 +1336,7 @@ impl App {
                 self.spotify_busy = false;
                 match r {
                     Ok(user) => {
-                        self.toast(format!("Signed in to Spotify as {}", user.name));
+                        self.toast(crate::i18n::trf("Signed in to Spotify as {}", &[&(user.name)]));
                         self.show_welcome = false;
                         self.store.sp_user = Some(user);
                         self.store.save();
@@ -1341,7 +1363,7 @@ impl App {
                         self.store.sp_recent = lib.recent;
                         self.store.save();
                     }
-                    Err(e) => self.toast(format!("Couldn't load your Spotify library: {e}")),
+                    Err(e) => self.toast(crate::i18n::trf("Couldn't load your Spotify library: {}", &[&e])),
                 }
             }
             Msg::SpotifyCollection(id, r) => {
@@ -1359,7 +1381,7 @@ impl App {
                         self.google_error = None;
                         self.google_expired = false;
                         self.show_welcome = false;
-                        self.toast("Google account connected");
+                        self.toast(crate::i18n::tr("Google account connected"));
                         self.google_sync();
                     }
                     Err(e) => {
@@ -1383,7 +1405,7 @@ impl App {
                                 self.store.likes_uploaded = true;
                                 if !ids.is_empty() {
                                     ids.iter().for_each(|id| self.store.queue_like(id, true));
-                                    self.toast(format!("Adding {} liked songs from this computer to your YouTube Music account", ids.len()));
+                                    self.toast(crate::i18n::trf("Adding {} liked songs from this computer to your YouTube Music account", &[&(ids.len())]));
                                 }
                             } else if lib.liked_complete {
                                 // (Only when the whole list came: a longer one is cut off, and a song past the
@@ -1405,10 +1427,10 @@ impl App {
                         self.google_expired = crate::providers::sign_in_rejected();
                         if self.google_expired {
                             let name = crate::helper::browser_label(&self.store.settings.youtube_browser);
-                            let from = if self.store.settings.youtube_browser.is_empty() { "your browser" } else { name };
-                            self.toast(format!("Your YouTube sign-in expired and {from} couldn't renew it. In Settings → Accounts, pick the browser where you use YouTube Music and press Reconnect."));
+                            let from = if self.store.settings.youtube_browser.is_empty() { crate::i18n::tr("your browser") } else { name };
+                            self.toast(crate::i18n::trf("Your YouTube sign-in expired and {} couldn't renew it. In Settings → Accounts, pick the browser where you use YouTube Music and press Reconnect.", &[&from]));
                         } else {
-                            self.toast(format!("Couldn't load your YouTube Music library: {e}"));
+                            self.toast(crate::i18n::trf("Couldn't load your YouTube Music library: {}", &[&e]));
                         }
                     }
                 }
@@ -1426,9 +1448,9 @@ impl App {
                     }
                     Some(crate::ytm::RateError::SignIn) => {
                         self.google_expired = true;
-                        self.toast("Saved here. Sign in to YouTube Music again in Settings to sync it.");
+                        self.toast(crate::i18n::tr("Saved here. Sign in to YouTube Music again in Settings to sync it."));
                     }
-                    Some(_) => self.toast("Saved here. It will be sent to YouTube Music later."),
+                    Some(_) => self.toast(crate::i18n::tr("Saved here. It will be sent to YouTube Music later.")),
                 }
             }
             Msg::TrackInfo(key, info) => {
@@ -1472,7 +1494,7 @@ impl App {
                 Ok(tracks) if !tracks.is_empty() => {
                     self.actions.push(Action::PlayTracks { tracks, start: 0, shuffle, context: Some(item) });
                 }
-                Ok(_) => self.toast("Nothing to play here"),
+                Ok(_) => self.toast(crate::i18n::tr("Nothing to play here")),
                 Err(e) => self.toast(e),
             },
         }
@@ -2012,7 +2034,7 @@ impl App {
         if let Some(h) = gave_up {
             eprintln!("[senthym] video quality change to {h}p didn't start; keeping the current picture");
             if self.store.settings.video_quality != 0 {
-                self.toast(format!("Couldn't switch the video to {h}p. Keeping the current quality."));
+                self.toast(crate::i18n::trf("Couldn't switch the video to {}p. Keeping the current quality.", &[&h]));
             } else {
                 // Automatic: don't try to climb again for a while.
                 let cur = self.video.as_ref().map(|s| s.height).unwrap_or(h);
@@ -2057,7 +2079,7 @@ impl App {
             if let Some(p) = self.ready.get(&format!("audio:{key}")).cloned() {
                 self.apply_audio_switch(p, key);
             } else if let Some(id) = key.strip_prefix("yt:").map(String::from) {
-                self.toast("Switching to audio…");
+                self.toast(crate::i18n::tr("Switching to audio…"));
                 let quality = self.store.settings.stream_quality;
                 let gen = self.play_gen;
                 self.spawn(move || {
@@ -2165,7 +2187,7 @@ impl App {
                     // Sound from another source never goes with this song's picture.
                     let _ = tx.send(Msg::VideoFound(track.key(), None));
                     if matches!(purpose, ResolvePurpose::Play(_)) {
-                        let _ = tx.send(Msg::Note(format!("“{}” wasn't available from its source. Playing it from {from}.", track.title)));
+                        let _ = tx.send(Msg::Note(crate::i18n::trf("“{}” wasn't available from its source. Playing it from {}.", &[&(track.title), &from])));
                     }
                 }
                 return Msg::Resolved(key, purpose, atv_res);
@@ -2176,7 +2198,7 @@ impl App {
                     // The link won't play: the same song from YouTube Music instead.
                     if let Ok(p) = crate::fallback::from_youtube(&track, quality) {
                         if matches!(purpose, ResolvePurpose::Play(_)) {
-                            let _ = tx.send(Msg::Note(format!("“{}” wasn't available from its source. Playing it from YouTube Music.", track.title)));
+                            let _ = tx.send(Msg::Note(crate::i18n::trf("“{}” wasn't available from its source. Playing it from YouTube Music.", &[&(track.title)])));
                         }
                         r = Ok(p);
                     }
@@ -2192,7 +2214,7 @@ impl App {
             // video fully in the background, the same verified way as for a YouTube song, and
             // only attaches the picture once found — never waits for it.
             let match_key = track.key();
-            let mut last_err = format!("couldn't find “{}” on YouTube Music", track.title);
+            let mut last_err = crate::i18n::trf("couldn't find “{}” on YouTube Music", &[&(track.title)]);
             let rounds: &[bool] = if videos { &[false, true] } else { &[false] };
             for &use_videos in rounds {
                 let ids = match crate::spotify::candidates(&track, use_videos) {
@@ -2225,7 +2247,7 @@ impl App {
             // No YouTube Music match plays: the song's SoundCloud copy.
             if let Ok(p) = crate::fallback::from_soundcloud(&track, quality) {
                 if matches!(purpose, ResolvePurpose::Play(_)) {
-                    let _ = tx.send(Msg::Note(format!("“{}” wasn't available from its source. Playing it from SoundCloud.", track.title)));
+                    let _ = tx.send(Msg::Note(crate::i18n::trf("“{}” wasn't available from its source. Playing it from SoundCloud.", &[&(track.title)])));
                 }
                 return Msg::Resolved(key, purpose, Ok(p));
             }
@@ -2303,10 +2325,10 @@ impl App {
 
     pub fn start_radio(&mut self, t: &Track) {
         if !t.is_online() {
-            self.toast("Radio needs a streaming song");
+            self.toast(crate::i18n::tr("Radio needs a streaming song"));
             return;
         }
-        self.toast(format!("Starting radio from “{}”…", t.title));
+        self.toast(crate::i18n::trf("Starting radio from “{}”…", &[&(t.title)]));
         self.radio_loading = true;
         self.spawn_radio(RadioPurpose::Start, t.clone());
     }
@@ -2346,7 +2368,7 @@ impl App {
                 hs.into_iter().map(|h| h.join().ok().and_then(|r| r.ok()).unwrap_or_default()).collect()
             });
             if lists.iter().all(|l| l.is_empty()) {
-                return Msg::Radio(purpose, seed, Err("couldn't load similar songs".into()));
+                return Msg::Radio(purpose, seed, Err(crate::i18n::tr("couldn't load similar songs").into()));
             }
             Msg::Radio(purpose, seed, Ok(crate::taste::blend(&lists, 50)))
         });
@@ -2736,14 +2758,14 @@ impl App {
         if !l.is_empty() {
             return l;
         }
-        std::env::var("LANG").ok().and_then(|v| v.split(['_', '.']).next().map(String::from)).filter(|v| !v.is_empty() && v != "C").unwrap_or_else(|| "en".into())
+        crate::i18n::computer_code().unwrap_or_else(|| "en".into())
     }
 
     // ------------------------------------------------------------ downloads
 
     fn queue_download(&mut self, t: Track) {
         if !t.is_online() {
-            self.toast("This song is already on your computer");
+            self.toast(crate::i18n::tr("This song is already on your computer"));
             return;
         }
         if self.store.download_for(&t).is_some() || self.downloading.iter().any(|x| x.key() == t.key()) {
@@ -2886,11 +2908,11 @@ impl App {
             }
             Action::AddQueue(t) => {
                 if self.queue.iter().any(|x| x.key() == t.key()) {
-                    self.toast("Already in your queue");
+                    self.toast(crate::i18n::tr("Already in your queue"));
                 } else {
                     let empty = self.queue.is_empty();
                     self.queue.push(t);
-                    self.toast("Added to queue");
+                    self.toast(crate::i18n::tr("Added to queue"));
                     if empty {
                         self.play_index(0);
                     }
@@ -2915,7 +2937,7 @@ impl App {
                 let at = cur.map(|c| c + 1).unwrap_or(0).min(self.queue.len());
                 self.queue.insert(at, t);
                 self.ready_next_changed();
-                self.toast("Playing next");
+                self.toast(crate::i18n::tr("Playing next"));
                 self.persist_queue();
             }
             Action::RemoveFromQueue(i) => {
@@ -2948,7 +2970,7 @@ impl App {
                     }
                 }
                 self.store.save();
-                self.toast(if liked { "Added to Liked Songs" } else { "Removed from Liked Songs" });
+                self.toast(if liked { crate::i18n::tr("Added to Liked Songs") } else { crate::i18n::tr("Removed from Liked Songs") });
                 self.send_likes();
             }
             Action::HideInPlaylist(pid, name, t, hide) => {
@@ -2959,17 +2981,17 @@ impl App {
                     eprintln!("[senthym] Hidden in {name}");
                 } else {
                     self.undo_hide = None;
-                    self.toast(format!("Shown again in {name}"));
+                    self.toast(crate::i18n::trf("Shown again in {}", &[&name]));
                 }
             }
             Action::ToggleSaved(it) => {
                 let saved = self.store.toggle_saved(&it);
                 self.store.save();
                 let msg = match (&it.kind, saved) {
-                    (ItemKind::Artist, true) => "Following",
-                    (ItemKind::Artist, false) => "Unfollowed",
-                    (_, true) => "Added to Library",
-                    (_, false) => "Removed from Library",
+                    (ItemKind::Artist, true) => crate::i18n::tr("Following"),
+                    (ItemKind::Artist, false) => crate::i18n::tr("Unfollowed"),
+                    (_, true) => crate::i18n::tr("Added to Library"),
+                    (_, false) => crate::i18n::tr("Removed from Library"),
                 };
                 self.toast(msg);
             }
@@ -2979,7 +3001,7 @@ impl App {
                 } else if matches!(t.source, Source::Local(_)) {
                     self.navigate(Route::LocalFiles);
                 } else {
-                    self.toast("No album for this song");
+                    self.toast(crate::i18n::tr("No album for this song"));
                 }
             }
             Action::GoArtist(t) => {
@@ -2996,7 +3018,7 @@ impl App {
             }
             Action::Share(link) => {
                 self.ctx.output_mut(|o| o.copied_text = link);
-                self.toast("Link copied");
+                self.toast(crate::i18n::tr("Link copied"));
             }
             Action::StartRadio(t) => self.start_radio(&t),
             Action::OpenUrl(u) => {
@@ -3012,11 +3034,11 @@ impl App {
                 let (a, b) = (format!("id:{id}"), format!("name:{}", name.trim().to_lowercase()));
                 if self.store.artist_blocked(&id, &name) {
                     self.store.blocked_artists.retain(|x| x != &a && x != &b);
-                    self.toast(format!("{name} can be played again"));
+                    self.toast(crate::i18n::trf("{} can be played again", &[&name]));
                 } else {
                     self.store.blocked_artists.push(a);
                     self.store.blocked_artists.push(b);
-                    self.toast(format!("You won't hear {name}"));
+                    self.toast(crate::i18n::trf("You won't hear {}", &[&name]));
                     // If it is playing now, move on.
                     if self.current.as_ref().map(|t| self.store.is_blocked(t)).unwrap_or(false) {
                         self.next();
@@ -3031,7 +3053,7 @@ impl App {
                     self.queue_download(t);
                 }
                 if n > 0 {
-                    self.toast(format!("Downloading {n} tracks…"));
+                    self.toast(crate::i18n::trf("Downloading {} tracks…", &[&n]));
                 }
             }
             Action::RemoveDownload(t) => {
@@ -3039,7 +3061,7 @@ impl App {
                     let d = self.store.downloads.remove(pos);
                     let _ = std::fs::remove_file(&d.path);
                     self.store.save();
-                    self.toast(format!("Removed “{}”", t.title));
+                    self.toast(crate::i18n::trf("Removed “{}”", &[&(t.title)]));
                 }
             }
             Action::CancelDownloads => {
@@ -3054,7 +3076,7 @@ impl App {
                     self.store.add_to_playlist(&id, &t);
                 }
                 self.store.save();
-                self.toast("Playlist created");
+                self.toast(crate::i18n::tr("Playlist created"));
                 // Like Spotify: a playlist made from "Create" opens at once, so it is plain to see.
                 if !from_song {
                     self.navigate(Route::UserPlaylist(id));
@@ -3064,7 +3086,7 @@ impl App {
                 let ok = self.store.add_to_playlist(&pid, &t);
                 self.store.save();
                 let name = self.store.playlists.iter().find(|p| p.id == pid).map(|p| p.name.clone()).unwrap_or_default();
-                self.toast(if ok { format!("Added to {name}") } else { format!("Already in {name}") });
+                self.toast(if ok { crate::i18n::trf("Added to {}", &[&name]) } else { crate::i18n::trf("Already in {}", &[&name]) });
             }
             Action::RemoveFromPlaylist(pid, i) => {
                 if let Some(p) = self.store.playlists.iter_mut().find(|p| p.id == pid) {
@@ -3104,8 +3126,8 @@ impl App {
             }
             Action::SetAlt(t, alt) => {
                 let msg = match &alt {
-                    AltStream::YouTube(_) => "Alternative stream set to YouTube",
-                    AltStream::Local(_) => "Alternative stream set to local file",
+                    AltStream::YouTube(_) => crate::i18n::tr("Alternative stream set to YouTube"),
+                    AltStream::Local(_) => crate::i18n::tr("Alternative stream set to local file"),
                 };
                 self.store.alt_streams.insert(t.key(), alt);
                 self.store.save();
@@ -3118,7 +3140,7 @@ impl App {
             Action::ClearAlt(t) => {
                 self.store.alt_streams.remove(&t.key());
                 self.store.save();
-                self.toast("Alternative stream cleared");
+                self.toast(crate::i18n::tr("Alternative stream cleared"));
             }
             Action::ConnectSubsonic { server, username, password } => {
                 self.subsonic_busy = true;
@@ -3127,12 +3149,12 @@ impl App {
             }
             Action::DisconnectSubsonic => {
                 crate::subsonic::disconnect();
-                self.toast("Disconnected from the server");
+                self.toast(crate::i18n::tr("Disconnected from the server"));
             }
             Action::ImportFolder(path) => {
                 let p = PathBuf::from(&path);
                 if !p.is_dir() {
-                    self.toast("That folder doesn't exist");
+                    self.toast(crate::i18n::tr("That folder doesn't exist"));
                     return;
                 }
                 if !self.store.local_folders.contains(&path) {
@@ -3152,7 +3174,7 @@ impl App {
             Action::RemoveLocal(t) => {
                 self.store.local_tracks.retain(|x| x.source != t.source);
                 self.store.save();
-                self.toast("Removed from library");
+                self.toast(crate::i18n::tr("Removed from library"));
             }
             Action::ClearHistory => {
                 self.store.history.clear();
@@ -3167,7 +3189,7 @@ impl App {
                 if let Some(p) = self.store.followed_artists.iter().position(|a| a.title.to_lowercase() == low) {
                     self.store.followed_artists.remove(p);
                     self.store.save();
-                    self.toast("Unfollowed");
+                    self.toast(crate::i18n::tr("Unfollowed"));
                 } else {
                     let n = name.clone();
                     self.spawn(move || {
@@ -3195,7 +3217,7 @@ impl App {
                         let dest = dir.join(format!("{}-{}.{}", pid, chrono::Local::now().timestamp_millis(), ext));
                         match std::fs::copy(&src, &dest) {
                             Ok(_) => new_cover = Some(Some(dest.to_string_lossy().into_owned())),
-                            Err(e) => self.toast(format!("Couldn't use that picture ({e})")),
+                            Err(e) => self.toast(crate::i18n::trf("Couldn't use that picture ({})", &[&e])),
                         }
                     }
                     Some(None) => new_cover = Some(None),
@@ -3217,7 +3239,7 @@ impl App {
                     }
                 }
                 self.store.save();
-                self.toast("Playlist updated");
+                self.toast(crate::i18n::tr("Playlist updated"));
             }
             Action::RemoveSearchItem(id) => {
                 self.store.recent_search_items.retain(|x| x.id != id);
@@ -3271,10 +3293,26 @@ impl App {
                 helper::clear_cache();
                 self.ready.clear();
                 self.cache_bytes = 0;
-                self.toast("Cache cleared");
+                self.toast(crate::i18n::tr("Cache cleared"));
+            }
+            Action::CacheFolder(picked) => {
+                if !self.cache_moving {
+                    match helper::set_cache_folder(picked.as_deref()) {
+                        Ok((old, new)) => {
+                            self.cache_moving = true;
+                            self.ready.clear();
+                            self.spawn(move || Msg::CacheMoved(helper::move_songs(&old, &new)));
+                        }
+                        Err(e) => self.toast(crate::i18n::trf("Can't use that folder ({})", &[&e])),
+                    }
+                }
             }
             Action::Toast(s) => self.toast(s),
-            Action::SaveSettings => self.store.save(),
+            Action::SaveSettings => {
+                crate::i18n::set(&self.store.settings.language);
+                crate::layout::set(&self.store.settings.layout);
+                self.store.save();
+            }
         }
     }
 
@@ -3327,11 +3365,11 @@ impl App {
             };
             Msg::PlayCollection(it, shuffle, r)
         });
-        self.toast(format!("Loading “{}”…", item.title));
+        self.toast(crate::i18n::trf("Loading “{}”…", &[&(item.title)]));
     }
 
     pub fn liked_item() -> Item {
-        Item { kind: ItemKind::Playlist, id: "liked".into(), title: "Liked Songs".into(), subtitle: "Playlist".into(), thumb: None, track: None }
+        Item { kind: ItemKind::Playlist, id: "liked".into(), title: crate::i18n::tr("Liked Songs").into(), subtitle: crate::i18n::tr("Playlist").into(), thumb: None, track: None }
     }
 
     fn run_autoplay_query(&mut self) {

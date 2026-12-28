@@ -1,5 +1,6 @@
 //! Pages: local files, downloads, history, queue, lyrics, now playing and settings.
 
+use crate::theme;
 use super::screens::{action_row, header, track_list, Header};
 use super::widgets::*;
 use crate::app::{Action, App, Loadable, LyricsState, Route};
@@ -14,52 +15,52 @@ pub fn local_files(ui: &mut Ui, app: &mut App) {
     let total: u64 = tracks.iter().map(|t| t.duration_ms).sum();
     header(ui, app, Header {
         kind: "Your music, in lossless",
-        title: "Local files",
-        line: format!("{} songs · {} h {} min · on this computer", tracks.len(), total / 3_600_000, (total / 60_000) % 60),
+        title: crate::i18n::tr("Local files"),
+        line: crate::i18n::trf("{} songs · {} h {} min · on this computer", &[&(tracks.len()), &(total / 3_600_000), &((total / 60_000) % 60)]),
         cover: None,
         round: false,
         special: Some("local"),
     });
-    let item = Item { kind: ItemKind::Playlist, id: "local".into(), title: "Local files".into(), subtitle: String::new(), thumb: None, track: None };
+    let item = Item { kind: ItemKind::Playlist, id: "local".into(), title: crate::i18n::tr("Local files").into(), subtitle: String::new(), thumb: None, track: None };
     action_row(ui, app, &tracks, item.clone(), |ui, app| {
-        if outline_button(ui, "Add folder").clicked() {
-            if let Some(dir) = rfd::FileDialog::new().set_title("Choose a music folder").pick_folder() {
+        if outline_button(ui, crate::i18n::tr("Add folder")).clicked() {
+            if let Some(dir) = rfd::FileDialog::new().set_title(crate::i18n::tr("Choose a music folder")).pick_folder() {
                 app.actions.push(Action::ImportFolder(dir.to_string_lossy().into_owned()));
             }
         }
-        if outline_button(ui, "Add songs").clicked() {
-            if let Some(files) = rfd::FileDialog::new().set_title("Choose music files").add_filter("Audio", &crate::local::EXTENSIONS).pick_files() {
+        if outline_button(ui, crate::i18n::tr("Add songs")).clicked() {
+            if let Some(files) = rfd::FileDialog::new().set_title(crate::i18n::tr("Choose music files")).add_filter(crate::i18n::tr("Audio"), &crate::local::EXTENSIONS).pick_files() {
                 app.actions.push(Action::ImportFiles(files.iter().map(|f| f.to_string_lossy().into_owned()).collect()));
             }
         }
         if app.local_scanning {
-            ui.add(egui::Spinner::new().color(ACCENT));
-            ui.label(RichText::new("Reading your music…").color(SUB));
+            ui.add(egui::Spinner::new().color(theme::accent()));
+            ui.label(RichText::new(crate::i18n::tr("Reading your music…")).color(theme::muted()));
         }
     });
     // A typed folder path works even when the system has no file picker.
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Or type a folder:").color(SUB));
-        ui.add(egui::TextEdit::singleline(&mut app.import_path).desired_width(360.0).hint_text("/home/you/Music"));
-        if ui.button("Import").clicked() {
+        ui.label(RichText::new(crate::i18n::tr("Or type a folder:")).color(theme::muted()));
+        ui.add(egui::TextEdit::singleline(&mut app.import_path).desired_width(360.0).hint_text(crate::i18n::tr("/home/you/Music")));
+        if ui.button(crate::i18n::tr("Import")).clicked() {
             app.actions.push(Action::ImportFolder(app.import_path.clone()));
         }
     });
     ui.add_space(8.0);
     if tracks.is_empty() {
         ui.add_space(20.0);
-        ui.label(RichText::new("Add music").font(bold(20.0)));
-        ui.label(RichText::new("Import FLAC, MP3, WAV and more from your computer. They play offline, with your albums and artists, next to your streaming music.").color(SUB));
+        ui.label(RichText::new(crate::i18n::tr("Add music")).font(bold(20.0)));
+        ui.label(RichText::new(crate::i18n::tr("Import FLAC, MP3, WAV and more from your computer. They play offline, with your albums and artists, next to your streaming music.")).color(theme::muted()));
         return;
     }
     ui.horizontal(|ui| {
-        for (i, l) in ["Songs", "Albums", "Artists"].iter().enumerate() {
+        for (i, l) in [crate::i18n::tr("Songs"), crate::i18n::tr("Albums"), crate::i18n::tr("Artists")].iter().enumerate() {
             if pill(ui, l, app.local_tab == i).clicked() {
                 app.local_tab = i;
             }
         }
         ui.add_space(12.0);
-        ui.add(egui::TextEdit::singleline(&mut app.local_query).hint_text("Search in local files").desired_width(240.0));
+        ui.add(egui::TextEdit::singleline(&mut app.local_query).hint_text(crate::i18n::tr("Search in local files")).desired_width(240.0));
     });
     ui.add_space(8.0);
     let q = app.local_query.to_lowercase();
@@ -75,9 +76,9 @@ pub fn local_files(ui: &mut Ui, app: &mut App) {
     let mut groups: Vec<(String, String, Vec<Track>)> = vec![];
     for t in &filtered {
         let key = if by_album {
-            if t.album.is_empty() { "Unknown album".to_string() } else { t.album.clone() }
+            if t.album.is_empty() { crate::i18n::tr("Unknown album").to_string() } else { t.album.clone() }
         } else if t.artist.is_empty() {
-            "Unknown artist".to_string()
+            crate::i18n::tr("Unknown artist").to_string()
         } else {
             t.artist.clone()
         };
@@ -90,15 +91,15 @@ pub fn local_files(ui: &mut Ui, app: &mut App) {
     for (name, artist, list) in groups {
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::click());
         if resp.hovered() {
-            ui.painter().rect_filled(r, 6.0, Color32::from_white_alpha(14));
+            ui.painter().rect_filled(r, 6.0, theme::overlay(14));
         }
         let cover = Rect::from_min_size(pos2(r.left() + 8.0, r.top() + 6.0), vec2(52.0, 52.0));
         let key = list.first().and_then(track_cover_key);
         paint_cover(ui, &mut app.images, key.as_deref(), cover, if by_album { 4.0 } else { 26.0 }, &name);
-        text_trunc(ui, pos2(cover.right() + 14.0, r.center().y - 1.0), &name, reg(15.0), TEXT, r.width() - 140.0, Align2::LEFT_BOTTOM);
-        let sub = if by_album { format!("{} • {} songs", artist, list.len()) } else { format!("{} songs", list.len()) };
-        text_trunc(ui, pos2(cover.right() + 14.0, r.center().y + 3.0), &sub, reg(13.0), SUB, r.width() - 140.0, Align2::LEFT_TOP);
-        if resp.on_hover_text("Play").clicked() {
+        text_trunc(ui, pos2(cover.right() + 14.0, r.center().y - 1.0), &name, reg(15.0), theme::text(), r.width() - 140.0, Align2::LEFT_BOTTOM);
+        let sub = if by_album { crate::i18n::trf("{} • {} songs", &[&artist, &(list.len())]) } else { crate::i18n::trf("{} songs", &[&(list.len())]) };
+        text_trunc(ui, pos2(cover.right() + 14.0, r.center().y + 3.0), &sub, reg(13.0), theme::muted(), r.width() - 140.0, Align2::LEFT_TOP);
+        if resp.on_hover_text(crate::i18n::tr("Play")).clicked() {
             app.actions.push(Action::PlayTracks {
                 tracks: list.clone(),
                 start: 0,
@@ -113,26 +114,26 @@ pub fn local_files(ui: &mut Ui, app: &mut App) {
 
 pub fn downloads(ui: &mut Ui, app: &mut App) {
     let list: Vec<Track> = app.store.downloads.iter().filter(|d| std::path::Path::new(&d.path).exists()).map(|d| d.track.clone()).collect();
-    let line = format!("{} downloaded • saved in {}", list.len(), app.store.settings.download_dir);
-    header(ui, app, Header { kind: "Playlist", title: "Downloads", line, cover: None, round: false, special: Some("downloads") });
-    let item = Item { kind: ItemKind::Playlist, id: "downloads".into(), title: "Downloads".into(), subtitle: String::new(), thumb: None, track: None };
+    let line = crate::i18n::trf("{} downloaded • saved in {}", &[&(list.len()), &(app.store.settings.download_dir)]);
+    header(ui, app, Header { kind: "Playlist", title: crate::i18n::tr("Downloads"), line, cover: None, round: false, special: Some("downloads") });
+    let item = Item { kind: ItemKind::Playlist, id: "downloads".into(), title: crate::i18n::tr("Downloads").into(), subtitle: String::new(), thumb: None, track: None };
     action_row(ui, app, &list, item.clone(), |_, _| {});
     if !app.downloading.is_empty() {
         ui.horizontal(|ui| {
-            ui.add(egui::Spinner::new().color(ACCENT));
-            ui.label(RichText::new(format!("Downloading {} …", app.downloading.len())).color(SUB));
-            if app.downloading.len() > 1 && ui.button(format!("Cancel all downloads ({})", app.downloading.len() - 1)).clicked() {
+            ui.add(egui::Spinner::new().color(theme::accent()));
+            ui.label(RichText::new(crate::i18n::trf("Downloading {} …", &[&(app.downloading.len())])).color(theme::muted()));
+            if app.downloading.len() > 1 && ui.button(crate::i18n::trf("Cancel all downloads ({})", &[&(app.downloading.len() - 1)])).clicked() {
                 app.actions.push(Action::CancelDownloads);
             }
         });
         for t in app.downloading.clone() {
-            ui.label(RichText::new(format!("   • {} — {}", t.title, t.artist)).color(SUB));
+            ui.label(RichText::new(format!("   • {} — {}", t.title, t.artist)).color(theme::muted()));
         }
         ui.add_space(10.0);
     }
     if list.is_empty() && app.downloading.is_empty() {
-        ui.label(RichText::new("Nothing downloaded yet").font(bold(18.0)));
-        ui.label(RichText::new("Right-click a song and choose Download, or use the download button on an album or playlist.").color(SUB));
+        ui.label(RichText::new(crate::i18n::tr("Nothing downloaded yet")).font(bold(18.0)));
+        ui.label(RichText::new(crate::i18n::tr("Right-click a song and choose Download, or use the download button on an album or playlist.")).color(theme::muted()));
         return;
     }
     track_list(ui, app, &list, true, true, item, |_| RowContext::Plain);
@@ -142,25 +143,25 @@ pub fn downloads(ui: &mut Ui, app: &mut App) {
 
 pub fn history(ui: &mut Ui, app: &mut App) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Listening history").font(bold(32.0)).color(TEXT));
+        ui.label(RichText::new(crate::i18n::tr("Listening history")).font(bold(32.0)).color(theme::text()));
         ui.add_space(20.0);
-        if !app.store.history.is_empty() && ui.button("Clear all").clicked() {
+        if !app.store.history.is_empty() && ui.button(crate::i18n::tr("Clear all")).clicked() {
             app.actions.push(Action::ClearHistory);
         }
     });
-    ui.label(RichText::new(format!("{} plays logged", app.store.history.len())).color(SUB));
+    ui.label(RichText::new(crate::i18n::trf("{} plays logged", &[&(app.store.history.len())])).color(theme::muted()));
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        if pill(ui, "History", !app.history_stats).clicked() {
+        if pill(ui, crate::i18n::tr("History"), !app.history_stats).clicked() {
             app.history_stats = false;
         }
-        if pill(ui, "Stats", app.history_stats).clicked() {
+        if pill(ui, crate::i18n::tr("Stats"), app.history_stats).clicked() {
             app.history_stats = true;
         }
     });
     ui.add_space(10.0);
     if app.store.history.is_empty() {
-        ui.label(RichText::new("Songs you play will show up here.").color(SUB));
+        ui.label(RichText::new(crate::i18n::tr("Songs you play will show up here.")).color(theme::muted()));
         return;
     }
     if app.history_stats {
@@ -176,19 +177,19 @@ pub fn history(ui: &mut Ui, app: &mut App) {
         let day = dt.map(|d| d.format("%A, %B %-d").to_string()).unwrap_or_default();
         if day != last_day {
             ui.add_space(8.0);
-            ui.label(RichText::new(&day).font(bold(16.0)).color(TEXT));
+            ui.label(RichText::new(&day).font(bold(16.0)).color(theme::text()));
             last_day = day;
         }
         let time = dt.map(|d| d.format("%H:%M").to_string()).unwrap_or_default();
         let clicked = ui
             .horizontal(|ui| {
-                ui.add_sized(vec2(44.0, 56.0), egui::Label::new(RichText::new(time).color(SUB).size(12.0)));
+                ui.add_sized(vec2(44.0, 56.0), egui::Label::new(RichText::new(time).color(theme::muted()).size(12.0)));
                 let w = row_w;
                 let r = ui.allocate_ui(vec2(w, 56.0), |ui| {
                     ui.set_width(w);
                     track_row(ui, app, &h.track, RowOpts { number: None, show_cover: true, show_album: true, ctx: RowContext::Plain })
                 });
-                if icon_button(ui, Icon::Close, 28.0, DIM, "Remove").clicked() {
+                if icon_button(ui, Icon::Close, 28.0, theme::dim(), crate::i18n::tr("Remove")).clicked() {
                     app.actions.push(Action::RemoveHistory(h.ts));
                 }
                 r.inner
@@ -217,7 +218,7 @@ fn stats(ui: &mut Ui, app: &mut App) {
     }
     tracks.sort_by(|a, b| b.1.cmp(&a.1));
     artists.sort_by(|a, b| b.1.cmp(&a.1));
-    section_title(ui, "Top tracks");
+    section_title(ui, crate::i18n::tr("Top tracks"));
     let top: Vec<Track> = tracks.iter().take(10).map(|t| t.0.clone()).collect();
     let row_w = ui.available_width() - 110.0;
     for (i, (t, n)) in tracks.iter().take(10).enumerate() {
@@ -228,7 +229,7 @@ fn stats(ui: &mut Ui, app: &mut App) {
                     ui.set_width(w);
                     track_row(ui, app, t, RowOpts { number: Some(i + 1), show_cover: true, show_album: false, ctx: RowContext::Plain })
                 });
-                ui.label(RichText::new(format!("{n} plays")).color(SUB));
+                ui.label(RichText::new(crate::i18n::trf("{} plays", &[&n])).color(theme::muted()));
                 r.inner
             })
             .inner;
@@ -236,12 +237,12 @@ fn stats(ui: &mut Ui, app: &mut App) {
             app.actions.push(Action::PlayTracks { tracks: top.clone(), start: i, shuffle: false, context: None });
         }
     }
-    section_title(ui, "Top artists");
+    section_title(ui, crate::i18n::tr("Top artists"));
     for (i, (a, n)) in artists.iter().take(10).enumerate() {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{}.", i + 1)).color(SUB).size(15.0));
-            let r = ui.add(egui::Label::new(RichText::new(a).size(15.0).color(TEXT)).sense(Sense::click()));
-            ui.label(RichText::new(format!("— {n} plays")).color(SUB).size(14.0));
+            ui.label(RichText::new(format!("{}.", i + 1)).color(theme::muted()).size(15.0));
+            let r = ui.add(egui::Label::new(RichText::new(a).size(15.0).color(theme::text())).sense(Sense::click()));
+            ui.label(RichText::new(crate::i18n::trf("— {} plays", &[&n])).color(theme::muted()).size(14.0));
             if r.clicked() {
                 let t = Track { source: Source::Local(String::new()), title: String::new(), artist: a.clone(), artist_id: None, album: String::new(), album_id: None, duration_ms: 0, thumb: None };
                 app.actions.push(Action::GoArtist(t));
@@ -263,27 +264,27 @@ fn arrow(ui: &Ui, rect: Rect, up: bool, col: Color32) {
 fn small_button(ui: &mut Ui, tip: &str) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
     if resp.hovered() {
-        ui.painter().circle_filled(r.center(), 14.0, Color32::from_white_alpha(14));
+        ui.painter().circle_filled(r.center(), 14.0, theme::overlay(14));
     }
     resp.on_hover_text(tip)
 }
 
 pub fn queue(ui: &mut Ui, app: &mut App) {
-    ui.label(RichText::new("Queue").font(bold(28.0)).color(TEXT));
+    ui.label(RichText::new(crate::i18n::tr("Queue")).font(bold(28.0)).color(theme::text()));
     ui.add_space(8.0);
     let Some(cur) = app.current.clone() else {
-        ui.label(RichText::new("Nothing playing. Pick a song to start.").color(SUB));
+        ui.label(RichText::new(crate::i18n::tr("Nothing playing. Pick a song to start.")).color(theme::muted()));
         return;
     };
-    ui.label(RichText::new("Now playing").font(bold(16.0)).color(SUB));
+    ui.label(RichText::new(crate::i18n::tr("Now playing")).font(bold(16.0)).color(theme::muted()));
     track_row(ui, app, &cur, RowOpts { number: None, show_cover: true, show_album: true, ctx: RowContext::Plain });
     ui.add_space(12.0);
-    let from = if app.playing_from.is_empty() { "Next up".to_string() } else { format!("Next from: {}", app.playing_from) };
-    ui.label(RichText::new(from).font(bold(16.0)).color(SUB));
+    let from = if app.playing_from.is_empty() { crate::i18n::tr("Next up").to_string() } else { crate::i18n::trf("Next from: {}", &[&(app.playing_from)]) };
+    ui.label(RichText::new(from).font(bold(16.0)).color(theme::muted()));
     let q = app.queue.clone();
     let start = app.index + 1;
     if start >= q.len() {
-        ui.label(RichText::new(if app.store.settings.autoplay_radio { "Similar songs will play next." } else { "The queue ends here." }).color(SUB));
+        ui.label(RichText::new(if app.store.settings.autoplay_radio { crate::i18n::tr("Similar songs will play next.") } else { crate::i18n::tr("The queue ends here.") }).color(theme::muted()));
     }
     let row_w = ui.available_width() - 3.0 * 28.0 - 4.0 * 8.0 - 8.0;
     for i in start..q.len() {
@@ -295,17 +296,17 @@ pub fn queue(ui: &mut Ui, app: &mut App) {
                     ui.set_width(w);
                     track_row(ui, app, t, RowOpts { number: Some(i - start + 1), show_cover: true, show_album: true, ctx: RowContext::Queue(i) })
                 });
-                let up = small_button(ui, "Move up");
-                arrow(ui, up.rect, true, if up.hovered() { TEXT } else { DIM });
+                let up = small_button(ui, crate::i18n::tr("Move up"));
+                arrow(ui, up.rect, true, if up.hovered() { theme::text() } else { theme::dim() });
                 if up.clicked() && i > start {
                     app.actions.push(Action::MoveQueue(i, i - 1));
                 }
-                let down = small_button(ui, "Move down");
-                arrow(ui, down.rect, false, if down.hovered() { TEXT } else { DIM });
+                let down = small_button(ui, crate::i18n::tr("Move down"));
+                arrow(ui, down.rect, false, if down.hovered() { theme::text() } else { theme::dim() });
                 if down.clicked() && i + 1 < q.len() {
                     app.actions.push(Action::MoveQueue(i, i + 1));
                 }
-                if icon_button(ui, Icon::Close, 28.0, DIM, "Remove").clicked() {
+                if icon_button(ui, Icon::Close, 28.0, theme::dim(), crate::i18n::tr("Remove")).clicked() {
                     app.actions.push(Action::RemoveFromQueue(i));
                 }
                 r.inner
@@ -333,17 +334,17 @@ fn current_line(lines: &[crate::lyrics::Line], pos: u64) -> Option<usize> {
 
 pub fn lyrics_page(ui: &mut Ui, app: &mut App) {
     let Some(t) = app.current.clone() else {
-        ui.label(RichText::new("Play a song to see its lyrics.").color(SUB));
+        ui.label(RichText::new(crate::i18n::tr("Play a song to see its lyrics.")).color(theme::muted()));
         return;
     };
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
-            ui.label(RichText::new(crate::shaping::for_display(&t.title).into_owned()).font(bold(28.0)).color(TEXT));
-            ui.label(RichText::new(crate::shaping::for_display(&t.artist).into_owned()).size(15.0).color(SUB));
+            ui.label(RichText::new(crate::shaping::for_display(&t.title).into_owned()).font(bold(28.0)).color(theme::text()));
+            ui.label(RichText::new(crate::shaping::for_display(&t.artist).into_owned()).size(15.0).color(theme::muted()));
         });
         ui.add_space(30.0);
         let on = app.show_translation;
-        if outline_button(ui, if on { "Stop translating lyrics" } else { "Translate lyrics" }).clicked() {
+        if outline_button(ui, if on { crate::i18n::tr("Stop translating lyrics") } else { crate::i18n::tr("Translate lyrics") }).clicked() {
             app.actions.push(Action::Translate(!on));
         }
     });
@@ -359,10 +360,10 @@ pub fn lyrics_body(ui: &mut Ui, app: &mut App, t: &Track, size: f32, follow: boo
     let l = match app.lyrics.get(&key) {
         Some(LyricsState::Found(l, _)) => l.clone(),
         Some(LyricsState::Missing(_)) => {
-            ui.label(RichText::new("No lyrics found for this track").font(bold(20.0)).color(SUB));
+            ui.label(RichText::new(crate::i18n::tr("No lyrics found for this track")).font(bold(20.0)).color(theme::muted()));
             return;
         }
-        _ => return spinner_text(ui, "Loading lyrics…"),
+        _ => return spinner_text(ui, crate::i18n::tr("Loading lyrics…")),
     };
     let lang = app.translate_lang();
     let translations = if app.show_translation {
@@ -371,13 +372,13 @@ pub fn lyrics_body(ui: &mut Ui, app: &mut App, t: &Track, size: f32, follow: boo
             Some(Loadable::Ready(v)) => Some(v.clone()),
             Some(Loadable::Loading) => {
                 ui.horizontal(|ui| {
-                    ui.add(egui::Spinner::new().color(ACCENT));
-                    ui.label(RichText::new("Translating…").color(SUB));
+                    ui.add(egui::Spinner::new().color(theme::accent()));
+                    ui.label(RichText::new(crate::i18n::tr("Translating…")).color(theme::muted()));
                 });
                 None
             }
             Some(Loadable::Failed(e)) => {
-                ui.label(RichText::new(format!("Couldn't translate: {e}")).color(SUB));
+                ui.label(RichText::new(crate::i18n::trf("Couldn't translate: {}", &[&e])).color(theme::muted()));
                 None
             }
             None => None,
@@ -389,14 +390,14 @@ pub fn lyrics_body(ui: &mut Ui, app: &mut App, t: &Track, size: f32, follow: boo
     for (i, line) in l.lines.iter().enumerate() {
         let text = if line.text.is_empty() { "♪".to_string() } else { line.text.clone() };
         let col = match cur {
-            Some(c) if i == c => TEXT,
-            Some(c) if i < c => Color32::from_white_alpha(140),
-            _ if !l.synced => TEXT,
-            _ => Color32::from_rgb(0x6E, 0x6E, 0x6E),
+            Some(c) if i == c => theme::text(),
+            Some(c) if i < c => theme::overlay(140),
+            _ if !l.synced => theme::text(),
+            _ => theme::grey(0x6E),
         };
         let r = ui.add(egui::Label::new(RichText::new(crate::shaping::for_display(&text).into_owned()).font(bold(size)).color(col)).sense(Sense::click()));
         if let Some(tr) = translations.as_ref().and_then(|v| v.get(i)).filter(|s| !s.is_empty() && **s != line.text) {
-            ui.label(RichText::new(crate::shaping::for_display(tr).into_owned()).size(size * 0.55).color(Color32::from_white_alpha(170)));
+            ui.label(RichText::new(crate::shaping::for_display(tr).into_owned()).size(size * 0.55).color(theme::overlay(170)));
         }
         if l.synced {
             let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -411,7 +412,7 @@ pub fn lyrics_body(ui: &mut Ui, app: &mut App, t: &Track, size: f32, follow: boo
     }
     if !l.synced {
         ui.add_space(10.0);
-        ui.label(RichText::new("These lyrics aren't synced to the song yet.").color(SUB));
+        ui.label(RichText::new(crate::i18n::tr("These lyrics aren't synced to the song yet.")).color(theme::muted()));
     }
 }
 
@@ -420,8 +421,8 @@ pub fn lyrics_body(ui: &mut Ui, app: &mut App, t: &Track, size: f32, follow: boo
 pub fn now_playing(ui: &mut Ui, app: &mut App) {
     let Some(t) = app.current.clone() else {
         ui.add_space(40.0);
-        ui.label(RichText::new("Nothing playing").font(bold(28.0)));
-        ui.label(RichText::new("Search for a song or open your library to start listening.").color(SUB));
+        ui.label(RichText::new(crate::i18n::tr("Nothing playing")).font(bold(28.0)));
+        ui.label(RichText::new(crate::i18n::tr("Search for a song or open your library to start listening.")).color(theme::muted()));
         return;
     };
     if super::video_ui::active(app) {
@@ -434,8 +435,8 @@ pub fn now_playing(ui: &mut Ui, app: &mut App) {
         ui.vertical(|ui| {
             ui.set_width(side);
             ui.add_space(10.0);
-            let from = if app.playing_from.is_empty() { "Now Playing".to_string() } else { format!("PLAYING FROM  {}", app.playing_from) };
-            ui.label(RichText::new(from).size(12.0).color(SUB));
+            let from = if app.playing_from.is_empty() { crate::i18n::tr("Now Playing").to_string() } else { crate::i18n::trf("PLAYING FROM  {}", &[&(app.playing_from)]) };
+            ui.label(RichText::new(from).size(12.0).color(theme::muted()));
             ui.add_space(8.0);
             if super::video_ui::active(app) {
                 super::video_ui::video_block(ui, app, side, false);
@@ -450,55 +451,55 @@ pub fn now_playing(ui: &mut Ui, app: &mut App) {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(side - 50.0);
-                    ui.add(egui::Label::new(RichText::new(crate::shaping::for_display(&t.title).into_owned()).font(bold(24.0)).color(TEXT)).truncate());
-                    let ar = ui.add(egui::Label::new(RichText::new(crate::shaping::for_display(&t.artist).into_owned()).size(16.0).color(SUB)).sense(Sense::click()).truncate());
+                    ui.add(egui::Label::new(RichText::new(crate::shaping::for_display(&t.title).into_owned()).font(bold(24.0)).color(theme::text())).truncate());
+                    let ar = ui.add(egui::Label::new(RichText::new(crate::shaping::for_display(&t.artist).into_owned()).size(16.0).color(theme::muted())).sense(Sense::click()).truncate());
                     if ar.clicked() {
                         app.actions.push(Action::GoArtist(t.clone()));
                     }
                 });
                 let liked = app.store.is_liked(&t);
-                if icon_button(ui, if liked { Icon::HeartFilled } else { Icon::Heart }, 36.0, if liked { ACCENT } else { SUB }, "Like").clicked() {
+                if icon_button(ui, if liked { Icon::HeartFilled } else { Icon::Heart }, 36.0, if liked { theme::accent() } else { theme::muted() }, crate::i18n::tr("Like")).clicked() {
                     app.actions.push(Action::ToggleLike(t.clone()));
                 }
             });
             ui.add_space(6.0);
             let source = match (&t.source, app.store.alt_streams.get(&t.key())) {
-                (_, Some(AltStream::Local(_))) => "Alternative stream • local file".to_string(),
-                (_, Some(AltStream::YouTube(_))) => "Alternative stream • YouTube".to_string(),
-                (Source::Local(p), _) => format!("Local file • {}", std::path::Path::new(p).extension().and_then(|e| e.to_str()).unwrap_or("").to_uppercase()),
-                (Source::Url(u), _) => format!("Link • {}", u.split('/').nth(2).unwrap_or("web")),
-                (Source::Subsonic(_), _) => "Your server".to_string(),
+                (_, Some(AltStream::Local(_))) => crate::i18n::tr("Alternative stream • local file").to_string(),
+                (_, Some(AltStream::YouTube(_))) => crate::i18n::tr("Alternative stream • YouTube").to_string(),
+                (Source::Local(p), _) => crate::i18n::trf("Local file • {}", &[&(std::path::Path::new(p).extension().and_then(|e| e.to_str()).unwrap_or("").to_uppercase())]),
+                (Source::Url(u), _) => crate::i18n::trf("Link • {}", &[&(u.split('/').nth(2).unwrap_or("web"))]),
+                (Source::Subsonic(_), _) => crate::i18n::tr("Your server").to_string(),
                 (Source::Deezer(_), _) => {
                     if app.store.download_for(&t).is_some() {
-                        "Downloaded".to_string()
+                        crate::i18n::tr("Downloaded").to_string()
                     } else {
-                        format!("Streamed from YouTube Music • {}", app.store.settings.stream_quality.label())
+                        crate::i18n::trf("Streamed from YouTube Music • {}", &[&crate::i18n::tr(app.store.settings.stream_quality.label())])
                     }
                 }
                 (Source::Spotify(_), _) => {
                     if app.store.download_for(&t).is_some() {
-                        "From Spotify • downloaded".to_string()
+                        crate::i18n::tr("From Spotify • downloaded").to_string()
                     } else {
-                        format!("From Spotify • streamed from YouTube Music • {}", app.store.settings.stream_quality.label())
+                        crate::i18n::trf("From Spotify • streamed from YouTube Music • {}", &[&crate::i18n::tr(app.store.settings.stream_quality.label())])
                     }
                 }
                 (Source::YouTube(_), _) => {
                     if app.store.download_for(&t).is_some() {
-                        "Downloaded".to_string()
+                        crate::i18n::tr("Downloaded").to_string()
                     } else {
-                        format!("Streamed • {}", app.store.settings.stream_quality.label())
+                        crate::i18n::trf("Streamed • {}", &[&crate::i18n::tr(app.store.settings.stream_quality.label())])
                     }
                 }
             };
-            ui.label(RichText::new(format!("{source}  •  Listening on {}", app.engine.device_name)).size(12.0).color(SUB));
+            ui.label(RichText::new(crate::i18n::trf("{}  •  Listening on {}", &[&source, &(app.engine.device_name)])).size(12.0).color(theme::muted()));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.menu_button("Alternative stream", |ui| alt_stream_menu(ui, app, &t));
-                ui.menu_button("More", |ui| {
+                ui.menu_button(crate::i18n::tr("Alternative stream"), |ui| alt_stream_menu(ui, app, &t));
+                ui.menu_button(crate::i18n::tr("More"), |ui| {
                     ui.set_min_width(210.0);
                     song_menu(ui, app, &t, &RowContext::Plain);
                 });
-                if ui.button("Queue").clicked() {
+                if ui.button(crate::i18n::tr("Queue")).clicked() {
                     app.actions.push(Action::Navigate(Route::Queue));
                 }
             });
@@ -507,8 +508,8 @@ pub fn now_playing(ui: &mut Ui, app: &mut App) {
         ui.vertical(|ui| {
             ui.add_space(30.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Lyrics preview").font(bold(20.0)).color(TEXT));
-                if ui.button("Show lyrics").clicked() {
+                ui.label(RichText::new(crate::i18n::tr("Lyrics preview")).font(bold(20.0)).color(theme::text()));
+                if ui.button(crate::i18n::tr("Show lyrics")).clicked() {
                     app.actions.push(Action::Navigate(Route::Lyrics));
                 }
             });
@@ -522,7 +523,7 @@ pub fn now_playing(ui: &mut Ui, app: &mut App) {
             ui.add_space(14.0);
             let next: Vec<Track> = app.queue.iter().skip(app.index + 1).take(3).cloned().collect();
             if !next.is_empty() {
-                ui.label(RichText::new("Next in queue").font(bold(16.0)).color(TEXT));
+                ui.label(RichText::new(crate::i18n::tr("Next in queue")).font(bold(16.0)).color(theme::text()));
                 for (k, n) in next.iter().enumerate() {
                     if track_row(ui, app, n, RowOpts { number: None, show_cover: true, show_album: false, ctx: RowContext::Queue(app.index + 1 + k) }) {
                         app.actions.push(Action::PlayQueueIndex(app.index + 1 + k));
@@ -541,30 +542,30 @@ fn subsonic_section(ui: &mut Ui, app: &mut App) {
     let connected = crate::subsonic::connected();
     let status = if connected {
         let a = crate::subsonic::current().unwrap_or_default();
-        format!("Connected to {} as {}. Its songs show in search.", a.server, a.username)
+        crate::i18n::trf("Connected to {} as {}. Its songs show in search.", &[&(a.server), &(a.username)])
     } else {
-        "Optional. Your own Subsonic or Ampache-compatible server (Navidrome, Airsonic, Nextcloud Music...).".to_string()
+        crate::i18n::tr("Optional. Your own Subsonic or Ampache-compatible server (Navidrome, Airsonic, Nextcloud Music...).").to_string()
     };
-    settings_row(ui, "Your server (optional)", &status, |ui| {
+    settings_row(ui, crate::i18n::tr("Your server (optional)"), &status, |ui| {
         if connected {
-            if ui.button("Disconnect").clicked() {
+            if ui.button(crate::i18n::tr("Disconnect")).clicked() {
                 app.actions.push(Action::DisconnectSubsonic);
             }
-        } else if ui.button(if app.subsonic_editing { "Cancel" } else { "Set up" }).clicked() {
+        } else if ui.button(if app.subsonic_editing { crate::i18n::tr("Cancel") } else { crate::i18n::tr("Set up") }).clicked() {
             app.subsonic_editing = !app.subsonic_editing;
             app.subsonic_error = None;
         }
     });
     if !connected && app.subsonic_editing {
-        egui::Frame::none().fill(CARD).rounding(8.0).inner_margin(egui::Margin::same(14.0)).show(ui, |ui| {
+        egui::Frame::none().fill(theme::card()).rounding(8.0).inner_margin(egui::Margin::same(14.0)).show(ui, |ui| {
             ui.set_width(420.0);
-            ui.label(RichText::new("Server address").size(12.5).color(SUB));
+            ui.label(RichText::new(crate::i18n::tr("Server address")).size(12.5).color(theme::muted()));
             ui.add(egui::TextEdit::singleline(&mut app.subsonic_server).hint_text("https://music.example.com").desired_width(f32::INFINITY));
             ui.add_space(6.0);
-            ui.label(RichText::new("Username").size(12.5).color(SUB));
+            ui.label(RichText::new(crate::i18n::tr("Username")).size(12.5).color(theme::muted()));
             ui.add(egui::TextEdit::singleline(&mut app.subsonic_user).desired_width(f32::INFINITY));
             ui.add_space(6.0);
-            ui.label(RichText::new("Password").size(12.5).color(SUB));
+            ui.label(RichText::new(crate::i18n::tr("Password")).size(12.5).color(theme::muted()));
             ui.add(egui::TextEdit::singleline(&mut app.subsonic_pass).password(true).desired_width(f32::INFINITY));
             ui.add_space(10.0);
             if let Some(e) = &app.subsonic_error {
@@ -572,8 +573,8 @@ fn subsonic_section(ui: &mut Ui, app: &mut App) {
                 ui.add_space(6.0);
             }
             let ready = !app.subsonic_server.trim().is_empty() && !app.subsonic_user.trim().is_empty();
-            let label = if app.subsonic_busy { "Connecting…" } else { "Connect" };
-            if ui.add_enabled(ready && !app.subsonic_busy, egui::Button::new(RichText::new(label).color(Color32::BLACK)).fill(ACCENT)).clicked() {
+            let label = if app.subsonic_busy { crate::i18n::tr("Connecting…") } else { crate::i18n::tr("Connect") };
+            if ui.add_enabled(ready && !app.subsonic_busy, egui::Button::new(RichText::new(label).color(theme::on_accent())).fill(theme::accent())).clicked() {
                 app.actions.push(Action::ConnectSubsonic {
                     server: app.subsonic_server.clone(),
                     username: app.subsonic_user.clone(),
@@ -585,25 +586,38 @@ fn subsonic_section(ui: &mut Ui, app: &mut App) {
     }
 }
 
-fn settings_row(ui: &mut Ui, title: &str, sub: &str, add: impl FnOnce(&mut Ui)) {
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.set_width((ui.available_width() - 300.0).max(220.0));
-            ui.label(RichText::new(title).size(15.0).color(TEXT));
-            if !sub.is_empty() {
-                ui.label(RichText::new(sub).size(12.5).color(SUB));
+fn language_row(ui: &mut Ui, choice: &mut String, changed: &mut bool) {
+    use crate::i18n::{tr, trf, Lang};
+    let detected = crate::i18n::detect();
+    let auto = trf("Automatic ({})", &[&detected.unwrap_or(Lang::En).name()]);
+    let hint = match (choice.is_empty(), detected) {
+        (true, None) => tr("Your computer's language isn't available yet. Choose one from the list."),
+        (true, Some(_)) => tr("Follows your computer's language"),
+        _ => "",
+    };
+    settings_row(ui, tr("App language"), hint, |ui| {
+        let current = Lang::ALL.iter().find(|l| l.code() == choice).map_or(auto.as_str(), |l| l.name());
+        egui::ComboBox::from_id_source("app_language").selected_text(current).width(200.0).height(420.0).show_ui(ui, |ui| {
+            if ui.selectable_label(choice.is_empty(), &auto).clicked() {
+                choice.clear();
+                *changed = true;
+            }
+            for lang in Lang::ALL {
+                let name = if lang == Lang::En { "English (Default)" } else { lang.name() };
+                if ui.selectable_label(choice == lang.code(), name).clicked() {
+                    *choice = lang.code().to_string();
+                    *changed = true;
+                }
             }
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
     });
-    ui.add_space(10.0);
 }
 
 fn quality_picker(ui: &mut Ui, id: &str, q: &mut Quality) -> bool {
     let mut changed = false;
-    egui::ComboBox::from_id_source(id).selected_text(q.label()).width(170.0).show_ui(ui, |ui| {
+    egui::ComboBox::from_id_source(id).selected_text(crate::i18n::tr(q.label())).width(170.0).show_ui(ui, |ui| {
         for opt in Quality::ALL {
-            if ui.selectable_label(*q == opt, format!("{} — {}", opt.label(), opt.detail())).clicked() {
+            if ui.selectable_label(*q == opt, format!("{} — {}", crate::i18n::tr(opt.label()), crate::i18n::tr(opt.detail()))).clicked() {
                 *q = opt;
                 changed = true;
             }
@@ -613,23 +627,28 @@ fn quality_picker(ui: &mut Ui, id: &str, q: &mut Quality) -> bool {
 }
 
 pub fn settings(ui: &mut Ui, app: &mut App) {
-    ui.label(RichText::new("Settings").font(bold(32.0)).color(TEXT));
+    ui.label(RichText::new(crate::i18n::tr("Settings")).font(bold(32.0)).color(theme::text()));
     ui.add_space(14.0);
     let mut changed = false;
+    super::theme_editor::appearance(ui, app);
+    super::layout_editor::arrange(ui, app);
     {
         let s = &mut app.store.settings;
-        section_title(ui, "Audio quality");
-        settings_row(ui, "Streaming quality", "Used when a song plays from YouTube Music", |ui| {
+        section_title(ui, crate::i18n::tr("Language"));
+        language_row(ui, &mut s.language, &mut changed);
+
+        section_title(ui, crate::i18n::tr("Audio quality"));
+        settings_row(ui, crate::i18n::tr("Streaming quality"), crate::i18n::tr("Used when a song plays from YouTube Music"), |ui| {
             changed |= quality_picker(ui, "stream_q", &mut s.stream_quality);
         });
-        settings_row(ui, "Download quality", "Used when you download songs", |ui| {
+        settings_row(ui, crate::i18n::tr("Download quality"), crate::i18n::tr("Used when you download songs"), |ui| {
             changed |= quality_picker(ui, "dl_q", &mut s.download_quality);
         });
-        ui.label(RichText::new("YouTube Music doesn't offer FLAC, so Lossless plays the High quality stream. Your own FLAC files always play in full quality.").size(12.0).color(SUB));
+        ui.label(RichText::new(crate::i18n::tr("YouTube Music doesn't offer FLAC, so Lossless plays the High quality stream. Your own FLAC files always play in full quality.")).size(12.0).color(theme::muted()));
         ui.add_space(10.0);
 
-        section_title(ui, "Playback");
-        settings_row(ui, "Crossfade", "Blend the end of a song into the start of the next", |ui| {
+        section_title(ui, crate::i18n::tr("Playback"));
+        settings_row(ui, crate::i18n::tr("Crossfade"), crate::i18n::tr("Blend the end of a song into the start of the next"), |ui| {
             let mut on = s.crossfade_on();
             if ui.checkbox(&mut on, "").changed() {
                 s.crossfade_ms = if on { crate::store::CROSSFADE_DEFAULT_MS } else { 0 };
@@ -637,35 +656,35 @@ pub fn settings(ui: &mut Ui, app: &mut App) {
             }
         });
         if s.crossfade_on() {
-            settings_row(ui, "Crossfade length", "0 to 12 seconds", |ui| {
+            settings_row(ui, crate::i18n::tr("Crossfade length"), crate::i18n::tr("0 to 12 seconds"), |ui| {
                 let mut secs = s.crossfade_ms as f32 / 1000.0;
                 if ui.add(egui::Slider::new(&mut secs, 0.5..=12.0).step_by(0.5).suffix(" s")).changed() {
                     s.crossfade_ms = (secs * 1000.0).round() as u32;
                     changed = true;
                 }
             });
-            settings_row(ui, "DJ mode", "Sweep filters during the crossfade: the old song fades out its highs while the new one brings in its bass", |ui| {
+            settings_row(ui, crate::i18n::tr("DJ mode"), crate::i18n::tr("Sweep filters during the crossfade: the old song fades out its highs while the new one brings in its bass"), |ui| {
                 changed |= ui.checkbox(&mut s.crossfade_dj, "").changed();
             });
         }
-        settings_row(ui, "Preload the next song", "Gets the next song ready while this one plays, so it starts instantly", |ui| {
+        settings_row(ui, crate::i18n::tr("Preload the next song"), crate::i18n::tr("Gets the next song ready while this one plays, so it starts instantly"), |ui| {
             changed |= ui.checkbox(&mut s.preload, "").changed();
         });
-        settings_row(ui, "Autoplay similar songs", "When your queue ends, keep playing songs like the last one", |ui| {
+        settings_row(ui, crate::i18n::tr("Autoplay similar songs"), crate::i18n::tr("When your queue ends, keep playing songs like the last one"), |ui| {
             changed |= ui.checkbox(&mut s.autoplay_radio, "").changed();
         });
 
-        section_title(ui, "Lyrics");
-        let lang_sub = if s.lyric_translate_lang.is_empty() { "Using your computer's language" } else { "" };
-        settings_row(ui, "Translate lyrics into", lang_sub, |ui| {
-            let current = crate::lyrics::LANGUAGES.iter().find(|l| l.0 == s.lyric_translate_lang).map(|l| l.1).unwrap_or("Computer language");
+        section_title(ui, crate::i18n::tr("Lyrics"));
+        let lang_sub = if s.lyric_translate_lang.is_empty() { crate::i18n::tr("Using your computer's language") } else { "" };
+        settings_row(ui, crate::i18n::tr("Translate lyrics into"), lang_sub, |ui| {
+            let current = crate::lyrics::LANGUAGES.iter().find(|l| l.0 == s.lyric_translate_lang).map(|l| crate::i18n::tr(l.1)).unwrap_or(crate::i18n::tr("Computer language"));
             egui::ComboBox::from_id_source("lang").selected_text(current).width(180.0).show_ui(ui, |ui| {
-                if ui.selectable_label(s.lyric_translate_lang.is_empty(), "Computer language").clicked() {
+                if ui.selectable_label(s.lyric_translate_lang.is_empty(), crate::i18n::tr("Computer language")).clicked() {
                     s.lyric_translate_lang.clear();
                     changed = true;
                 }
                 for (code, name) in crate::lyrics::LANGUAGES {
-                    if ui.selectable_label(s.lyric_translate_lang == code, name).clicked() {
+                    if ui.selectable_label(s.lyric_translate_lang == code, crate::i18n::tr(name)).clicked() {
                         s.lyric_translate_lang = code.to_string();
                         changed = true;
                     }
@@ -673,13 +692,13 @@ pub fn settings(ui: &mut Ui, app: &mut App) {
             });
         });
 
-        section_title(ui, "Library");
-        settings_row(ui, "Show library as a grid", "", |ui| {
+        section_title(ui, crate::i18n::tr("Library"));
+        settings_row(ui, crate::i18n::tr("Show library as a grid"), "", |ui| {
             changed |= ui.checkbox(&mut s.library_grid, "").changed();
         });
         let mut dl_dir = s.download_dir.clone();
-        settings_row(ui, "Download folder", "Where downloaded songs are saved", |ui| {
-            if ui.button("Choose…").clicked() {
+        settings_row(ui, crate::i18n::tr("Download folder"), crate::i18n::tr("Where downloaded songs are saved"), |ui| {
+            if ui.button(crate::i18n::tr("Choose…")).clicked() {
                 if let Some(d) = rfd::FileDialog::new().pick_folder() {
                     dl_dir = d.to_string_lossy().into_owned();
                 }
@@ -695,15 +714,15 @@ pub fn settings(ui: &mut Ui, app: &mut App) {
         app.actions.push(Action::SaveSettings);
     }
 
-    section_title(ui, "Accounts");
+    section_title(ui, crate::i18n::tr("Accounts"));
     let g_connected = crate::providers::google_connected();
     let expired = g_connected && app.google_expired;
     let g_sub = if expired {
-        "YouTube no longer accepts the saved sign-in. Open music.youtube.com in your browser, make sure you're signed in, then press Reconnect.".to_string()
+        crate::i18n::tr("YouTube no longer accepts the saved sign-in. Open music.youtube.com in your browser, make sure you're signed in, then press Reconnect.").to_string()
     } else if g_connected {
-        format!("Connected: {} liked songs, {} playlists, {} albums and {} artists are saved in Senthym.", app.store.gl_liked.len(), app.store.gl_playlists.len(), app.store.gl_albums.len(), app.store.gl_artists.len())
+        crate::i18n::trf("Connected: {} liked songs, {} playlists, {} albums and {} artists are saved in Senthym.", &[&(app.store.gl_liked.len()), &(app.store.gl_playlists.len()), &(app.store.gl_albums.len()), &(app.store.gl_artists.len())])
     } else {
-        "No API key and no Premium needed. Sign in to music.youtube.com in your browser, pick that browser, then connect.".to_string()
+        crate::i18n::tr("No API key and no Premium needed. Sign in to music.youtube.com in your browser, pick that browser, then connect.").to_string()
     };
     // The browser the person chose, else the system's default one (or the first found).
     let mut pick = if app.store.settings.youtube_browser.is_empty() {
@@ -712,23 +731,23 @@ pub fn settings(ui: &mut Ui, app: &mut App) {
         app.store.settings.youtube_browser.clone()
     };
     let mut picked = false;
-    settings_row(ui, "Google account (YouTube Music)", &g_sub, |ui| {
+    settings_row(ui, crate::i18n::tr("Google account (YouTube Music)"), &g_sub, |ui| {
         if g_connected {
-            if ui.button("Sign out").clicked() {
+            if ui.button(crate::i18n::tr("Sign out")).clicked() {
                 app.google_disconnect();
             }
             if expired {
-                let label = if app.google_busy { "Connecting…" } else { "Reconnect" };
-                if ui.add_enabled(!pick.is_empty() && !app.google_busy, egui::Button::new(RichText::new(label).color(Color32::BLACK)).fill(ACCENT)).clicked() {
+                let label = if app.google_busy { crate::i18n::tr("Connecting…") } else { crate::i18n::tr("Reconnect") };
+                if ui.add_enabled(!pick.is_empty() && !app.google_busy, egui::Button::new(RichText::new(label).color(theme::on_accent())).fill(theme::accent())).clicked() {
                     app.use_browser(&pick);
                     app.google_connect(&pick.clone());
                 }
-            } else if ui.button(if app.google_syncing { "Refreshing…" } else { "Refresh" }).clicked() {
+            } else if ui.button(if app.google_syncing { crate::i18n::tr("Refreshing…") } else { crate::i18n::tr("Refresh") }).clicked() {
                 app.google_sync();
             }
         } else {
-            let label = if app.google_busy { "Connecting…" } else { "Connect" };
-            if ui.add_enabled(!pick.is_empty() && !app.google_busy, egui::Button::new(RichText::new(label).color(Color32::BLACK)).fill(ACCENT)).clicked() {
+            let label = if app.google_busy { crate::i18n::tr("Connecting…") } else { crate::i18n::tr("Connect") };
+            if ui.add_enabled(!pick.is_empty() && !app.google_busy, egui::Button::new(RichText::new(label).color(theme::on_accent())).fill(theme::accent())).clicked() {
                 app.use_browser(&pick);
                 app.google_connect(&pick.clone());
             }
@@ -746,66 +765,66 @@ pub fn settings(ui: &mut Ui, app: &mut App) {
         app.use_browser(&pick);
     }
     let sp_status = if crate::spotify::logged_in() {
-        format!("Signed in as {}. Your Spotify library shows in the sidebar.", app.store.sp_user.as_ref().map(|u| u.name.clone()).unwrap_or_default())
+        crate::i18n::trf("Signed in as {}. Your Spotify library shows in the sidebar.", &[&(app.store.sp_user.as_ref().map(|u| u.name.clone()).unwrap_or_default())])
     } else {
-        "Optional. Spotify's API needs a free developer key from you (Spotify has no keyless sign-in).".to_string()
+        crate::i18n::tr("Optional. Spotify's API needs a free developer key from you (Spotify has no keyless sign-in).").to_string()
     };
-    settings_row(ui, "Spotify (optional)", &sp_status, |ui| {
+    settings_row(ui, crate::i18n::tr("Spotify (optional)"), &sp_status, |ui| {
         if crate::spotify::logged_in() {
-            if ui.button("Log out").clicked() {
+            if ui.button(crate::i18n::tr("Log out")).clicked() {
                 app.spotify_logout();
             }
-        } else if ui.button("Set up").clicked() {
+        } else if ui.button(crate::i18n::tr("Set up")).clicked() {
             app.actions.push(Action::Navigate(Route::SpotifyLogin));
         }
     });
     subsonic_section(ui, app);
     let mut hide = app.store.welcome_dismissed;
-    settings_row(ui, "Use without an account", "Hides the sign-in window and the Connect entries in the sidebar. You can still sign in from here at any time.", |ui| {
+    settings_row(ui, crate::i18n::tr("Use without an account"), crate::i18n::tr("Hides the sign-in window and the Connect entries in the sidebar. You can still sign in from here at any time."), |ui| {
         if ui.checkbox(&mut hide, "").changed() {
             app.store.welcome_dismissed = hide;
             app.actions.push(Action::SaveSettings);
         }
     });
 
-    section_title(ui, "Updates");
+    section_title(ui, crate::i18n::tr("Updates"));
     {
         use crate::app::UpdateState;
         let kind = app.update_kind.label();
         let (status, busy): (String, bool) = match &app.update {
-            UpdateState::Idle => (format!("You have version {}. Installed as: {kind}.", crate::update::current()), false),
-            UpdateState::Checking => ("Looking for a new version…".into(), true),
-            UpdateState::UpToDate => (format!("Senthym {} is the newest version.", crate::update::current()), false),
+            UpdateState::Idle => (crate::i18n::trf("You have version {}. Installed as: {}.", &[&(crate::update::current()), &kind]), false),
+            UpdateState::Checking => (crate::i18n::tr("Looking for a new version…").into(), true),
+            UpdateState::UpToDate => (crate::i18n::trf("Senthym {} is the newest version.", &[&(crate::update::current())]), false),
             UpdateState::Available(r) => (
                 match &r.asset {
-                    Some(a) => format!("Version {} is available ({:.0} MB, {kind}).", r.version, a.size as f64 / 1_048_576.0),
-                    None => format!("Version {} is available. Get it from the releases page.", r.version),
+                    Some(a) => crate::i18n::trf("Version {} is available ({} MB, {}).", &[&(r.version), &format!("{:.0}", a.size as f64 / 1_048_576.0), &kind]),
+                    None => crate::i18n::trf("Version {} is available. Get it from the releases page.", &[&(r.version)]),
                 },
                 false,
             ),
             UpdateState::Downloading(r, got) => {
                 let total = r.asset.as_ref().map(|a| a.size).unwrap_or(0).max(1);
                 let pct = (got.load(std::sync::atomic::Ordering::Relaxed) * 100 / total).min(100);
-                (format!("Downloading version {}… {pct}%", r.version), true)
+                (crate::i18n::trf("Downloading version {}… {}%", &[&(r.version), &pct]), true)
             }
             UpdateState::Done(text) => (text.clone(), false),
-            UpdateState::Failed(e) => (format!("Couldn't update: {e}"), false),
+            UpdateState::Failed(e) => (crate::i18n::trf("Couldn't update: {}", &[&e]), false),
         };
         let available = matches!(app.update, UpdateState::Available(_));
         let has_package = matches!(&app.update, UpdateState::Available(r) if r.asset.is_some());
-        settings_row(ui, "Senthym updates", &status, |ui| {
+        settings_row(ui, crate::i18n::tr("Senthym updates"), &status, |ui| {
             if busy {
-                ui.add(egui::Spinner::new().color(ACCENT));
+                ui.add(egui::Spinner::new().color(theme::accent()));
             } else if available {
-                if ui.button(if has_package { "Download and install" } else { "Open releases page" }).clicked() {
+                if ui.button(if has_package { crate::i18n::tr("Download and install") } else { crate::i18n::tr("Open releases page") }).clicked() {
                     app.actions.push(Action::DownloadUpdate);
                 }
-            } else if !matches!(app.update, UpdateState::Done(_)) && ui.button("Check for updates").clicked() {
+            } else if !matches!(app.update, UpdateState::Done(_)) && ui.button(crate::i18n::tr("Check for updates")).clicked() {
                 app.actions.push(Action::CheckUpdate);
             }
         });
         let mut check = app.store.settings.check_updates;
-        settings_row(ui, "Check for updates on start", "Asks GitHub for the newest release when Senthym starts and tells you when there is one. Nothing is installed without you pressing the button.", |ui| {
+        settings_row(ui, crate::i18n::tr("Check for updates on start"), crate::i18n::tr("Asks GitHub for the newest release when Senthym starts and tells you when there is one. Nothing is installed without you pressing the button."), |ui| {
             if ui.checkbox(&mut check, "").changed() {
                 app.store.settings.check_updates = check;
                 app.actions.push(Action::SaveSettings);
@@ -813,19 +832,39 @@ pub fn settings(ui: &mut Ui, app: &mut App) {
         });
     }
 
-    section_title(ui, "Music source");
-    settings_row(ui, "Senthym Music Library", "Search, albums, artists and playlists come from several online music sources, and songs are streamed by the built-in Senthym engine. No key or account needed.", |ui| {
-        ui.label(RichText::new("Connected").color(ACCENT));
+    section_title(ui, crate::i18n::tr("Music source"));
+    settings_row(ui, crate::i18n::tr("Senthym Music Library"), crate::i18n::tr("Search, albums, artists and playlists come from several online music sources, and songs are streamed by the built-in Senthym engine. No key or account needed."), |ui| {
+        ui.label(RichText::new(crate::i18n::tr("Connected")).color(theme::accent()));
     });
     let mb = app.cache_bytes as f64 / 1_048_576.0;
-    settings_row(ui, "Song cache", &format!("{mb:.0} MB used of {} MB. Songs you played recently start instantly.", crate::helper::CACHE_LIMIT_BYTES / 1_048_576), |ui| {
-        if ui.button("Clear cache").clicked() {
+    settings_row(ui, crate::i18n::tr("Song cache"), &crate::i18n::trf("{} MB used of {} MB. Songs you played recently start instantly.", &[&format!("{:.0}", mb), &(crate::helper::CACHE_LIMIT_BYTES / 1_048_576)]), |ui| {
+        if ui.button(crate::i18n::tr("Clear cache")).clicked() {
             app.actions.push(Action::ClearCache);
         }
     });
+    let folder = crate::helper::audio_cache().to_string_lossy().into_owned();
+    let folder = if crate::helper::custom_cache_missing() {
+        format!("{}\n{folder}", crate::i18n::tr("Your chosen folder is not available, so the default one is used."))
+    } else {
+        folder
+    };
+    settings_row(ui, crate::i18n::tr("Cache folder"), &folder, |ui| {
+        if app.cache_moving {
+            ui.label(RichText::new(crate::i18n::tr("Moving songs…")).color(theme::muted()));
+            return;
+        }
+        if ui.button(crate::i18n::tr("Choose…")).clicked() {
+            if let Some(d) = rfd::FileDialog::new().set_title(crate::i18n::tr("Choose where to keep the song cache")).pick_folder() {
+                app.actions.push(Action::CacheFolder(Some(d)));
+            }
+        }
+        if crate::helper::custom_cache().is_some() && ui.button(crate::i18n::tr("Use default")).clicked() {
+            app.actions.push(Action::CacheFolder(None));
+        }
+    });
     ui.add_space(10.0);
-    ui.label(RichText::new("Not included in this desktop version: the lossless servers and Soulseek.").size(12.0).color(SUB));
-    ui.label(RichText::new(format!("Sound output: {}", app.engine.device_name)).size(12.0).color(SUB));
+    ui.label(RichText::new(crate::i18n::tr("Not included in this desktop version: the lossless servers and Soulseek.")).size(12.0).color(theme::muted()));
+    ui.label(RichText::new(crate::i18n::trf("Sound output: {}", &[&(app.engine.device_name)])).size(12.0).color(theme::muted()));
     ui.add_space(6.0);
-    ui.label(RichText::new("Shortcuts: Space play/pause • Ctrl+→ / Ctrl+← next / previous • Ctrl+F search • Alt+← / Alt+→ back / forward").size(12.0).color(SUB));
+    ui.label(RichText::new(crate::i18n::keys("Shortcuts: Space play/pause • Ctrl+→ / Ctrl+← next / previous • Ctrl+F search • Alt+← / Alt+→ back / forward")).size(12.0).color(theme::muted()));
 }

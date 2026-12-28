@@ -1,6 +1,7 @@
-//! Windows SMTC (`SystemMediaTransportControls`): the media flyout, hardware media keys, and
-//! third-party "notch" widgets like Nock all read this, the Windows equivalent of Linux's MPRIS
-//! (issue [#9](https://github.com/fabox-os/Senthym/issues/9)).
+//! The system's media controls: Windows SMTC (`SystemMediaTransportControls`: the media flyout, media
+//! keys and "notch" widgets, issue [#9](https://github.com/fabox-os/Senthym/issues/9)) and macOS Now
+//! Playing (Control Centre, the lock screen, media keys and headphone buttons). Linux has MPRIS
+//! instead (`src/mpris.rs`). Both come from the `souvlaki` crate.
 //!
 //! Unlike the Linux MPRIS integration (`src/mpris.rs`), this runs entirely on the main (UI)
 //! thread, with no background thread or executor: `SystemMediaTransportControls` is obtained
@@ -48,8 +49,8 @@ pub enum Command {
     SetPosition(u64),
 }
 
-#[cfg(target_os = "windows")]
-mod windows_impl {
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+mod native {
     use super::{Command, Update};
     use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig, SeekDirection};
     use std::sync::mpsc::Sender;
@@ -59,9 +60,13 @@ mod windows_impl {
     /// of their own — the same step Senthym's own "seek forwards/back" shortcuts use.
     const SEEK_STEP_MS: i64 = 10_000;
 
-    pub struct Handle(MediaControls);
+    pub struct Handle {
+        controls: MediaControls,
+        /// The song last described to the system, so its cover isn't fetched again each tick.
+        shown: Option<(String, String, Option<String>, u64)>,
+    }
 
-    /// `hwnd`: the app window's native handle, read once at startup (`None` on a platform or a
+    /// `hwnd` (Windows only): the app window's native handle, read once at startup (`None` on a platform or a
     /// build where it couldn't be obtained — SMTC needs a specific window, so there is nothing to
     /// attach to without one). Every control the flyout sends is turned into `to_msg(Command)` and
     /// placed on `tx`, the app's own existing message channel, right there in the callback.
@@ -70,12 +75,15 @@ mod windows_impl {
         M: Send + 'static,
         F: Fn(Command) -> M + Send + 'static,
     {
-        let hwnd = hwnd?;
-        let config = PlatformConfig { dbus_name: "senthym", display_name: "Senthym", hwnd: Some(hwnd as *mut std::ffi::c_void) };
+        // SMTC belongs to one window; macOS Now Playing belongs to the whole app.
+        if cfg!(windows) && hwnd.is_none() {
+            return None;
+        }
+        let config = PlatformConfig { dbus_name: "senthym", display_name: "Senthym", hwnd: hwnd.map(|h| h as *mut std::ffi::c_void) };
         let mut controls = match MediaControls::new(config) {
             Ok(c) => c,
             Err(e) => {
-                eprintln!("[senthym] SMTC: couldn't create media controls ({e}); the media flyout and media keys won't see Senthym");
+                eprintln!("[senthym] media controls: couldn't create them ({e}); the system's player and media keys won't see Senthym");
                 return None;
             }
         };
@@ -100,45 +108,50 @@ mod windows_impl {
             let _ = tx.send(to_msg(cmd));
         });
         if let Err(e) = result {
-            eprintln!("[senthym] SMTC: couldn't attach to media controls ({e}); the media flyout and media keys won't see Senthym");
+            eprintln!("[senthym] media controls: couldn't attach ({e}); the system's player and media keys won't see Senthym");
             return None;
         }
-        Some(Handle(controls))
+        Some(Handle { controls, shown: None })
     }
 
     impl Handle {
         /// Sent only when something actually changed (see `App::update_smtc`): every call here is
         /// a real WinRT round trip, unlike `src/mpris.rs`'s cheap, always-safe position cache.
         pub fn update(&mut self, u: Update) {
+            // Details first: on macOS writing them drops the elapsed time, which the status puts back.
+            let song = u.track.as_ref().map(|t| (t.title.clone(), t.artist.clone(), t.art_url.clone(), t.duration_ms));
+            if song != self.shown {
+                let metadata = u.track.as_ref().map(|t| MediaMetadata {
+                    title: Some(t.title.as_str()),
+                    artist: Some(t.artist.as_str()),
+                    album: if t.album.is_empty() { None } else { Some(t.album.as_str()) },
+                    cover_url: t.art_url.as_deref(),
+                    duration: Some(Duration::from_millis(t.duration_ms)),
+                });
+                match self.controls.set_metadata(metadata.unwrap_or_default()) {
+                    Ok(()) => self.shown = song,
+                    Err(e) => eprintln!("[senthym] media controls: couldn't update the song shown ({e})"),
+                }
+            }
             let progress = Some(MediaPosition(Duration::from_millis(u.position_ms)));
             let playback = match &u.track {
                 None => MediaPlayback::Stopped,
                 Some(_) if u.playing => MediaPlayback::Playing { progress },
                 Some(_) => MediaPlayback::Paused { progress },
             };
-            if let Err(e) = self.0.set_playback(playback) {
-                eprintln!("[senthym] SMTC: couldn't update playback status ({e})");
-            }
-            let metadata = u.track.as_ref().map(|t| MediaMetadata {
-                title: Some(t.title.as_str()),
-                artist: Some(t.artist.as_str()),
-                album: if t.album.is_empty() { None } else { Some(t.album.as_str()) },
-                cover_url: t.art_url.as_deref(),
-                duration: Some(Duration::from_millis(t.duration_ms)),
-            });
-            if let Err(e) = self.0.set_metadata(metadata.unwrap_or_default()) {
-                eprintln!("[senthym] SMTC: couldn't update the song shown ({e})");
+            if let Err(e) = self.controls.set_playback(playback) {
+                eprintln!("[senthym] media controls: couldn't update playback status ({e})");
             }
         }
     }
 }
 
-#[cfg(target_os = "windows")]
-pub use windows_impl::{start, Handle};
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub use native::{start, Handle};
 
-/// Everywhere but Windows: SMTC is a Windows-only API, so there is nothing to start, and every
+/// Elsewhere there is nothing to start, and every
 /// `Handle` call is a no-op — the app's own calls need no `#[cfg]` of their own either way.
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 mod stub {
     use super::{Command, Update};
     use std::sync::mpsc::Sender;
@@ -158,5 +171,5 @@ mod stub {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub use stub::{start, Handle};

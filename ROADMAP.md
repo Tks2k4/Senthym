@@ -9,7 +9,7 @@ Spotify desktop app.
 > Naming: the product, crate, binary (`senthym`), window title, app id and data folder
 > (`~/.local/share/senthym`) are all **Senthym**. The folders of the earlier name are moved over on the first start.
 
-**Version 1.1.8** (2026-12-21). 1.1.7 came out on 2026-12-10, 1.1.5 and 1.1.6 on 2026-11-24, 1.1.1 to 1.1.4 on 2026-11-11, 1.1 on 2026-11-10 and 1.0 was the first release (2026-11-08). Everything is listed in the changelog.
+**Version 1.2** (2026-12-28). 1.1.8 came out on 2026-12-21, 1.1.7 came out on 2026-12-10, 1.1.5 and 1.1.6 on 2026-11-24, 1.1.1 to 1.1.4 on 2026-11-11, 1.1 on 2026-11-10 and 1.0 was the first release (2026-11-08). Everything is listed in the changelog.
 
 Legend: ✅ done · 🔧 in progress · ⬜ planned
 
@@ -38,6 +38,17 @@ Legend: ✅ done · 🔧 in progress · ⬜ planned
 - ✅ Removed: sleep timer, arrow next to volume, library icon in the top right, "Ctrl L" hint in the search box
 - ✅ Right-to-left scripts (Arabic) reshaped into their joined letterforms and put in correct reading order before drawing — egui 0.28 does neither on its own; titles, names, descriptions and lyrics all go through it (`src/shaping.rs`, issue [#8](https://github.com/fabox-os/Senthym/issues/8))
 - ⬜ Revisit once egui's own bidi support lands (upstream tracking: emilk/egui#2517) — may let the interim reshaping/reordering step be simplified or dropped
+
+## 1b. Themes, layout and languages
+
+- ✅ Themes: 17 original ones (Senthym Glass among them), Senthym's ports of the Mystify and Spicetify colour themes, and an editor to make, save, import and share your own (`src/theme.rs`, [THEMES.md](THEMES.md))
+- ✅ Panels dragged with the mouse to any edge or left floating; arrange mode (Ctrl+E) also reorders home sections
+- ✅ Sections, library shortcuts and player buttons can be reordered or hidden (Settings → Arrange)
+- ✅ 12 languages, following the computer's language (`src/i18n.rs`, `assets/lang`)
+- ✅ The player can be resized on any edge or floating, and floating panels too
+- ⬜ Video and artist details in a now-playing panel that is floating or docked at the top or bottom
+- ⬜ Have native speakers check the translations
+- ⬜ Try dragging panels and the new themes on real Windows and macOS machines
 
 ## 2. Playback speed
 
@@ -130,7 +141,8 @@ Legend: ✅ done · 🔧 in progress · ⬜ planned
 **Windows**
 - ✅ SMTC (`SystemMediaTransportControls`): the media flyout, hardware media keys and third-party "notch" widgets (Nock) can see what's playing and control it (play/pause, next/previous, seek, the flyout's own seek bar) — issue [#9](https://github.com/fabox-os/Senthym/issues/9), `src/smtc.rs`
 - ⬜ Confirmed on a real Windows machine: this project's build and test environment is Linux-only, so this was checked by a full cross-compile and link for a Windows target (`x86_64-pc-windows-gnu`) against the real `souvlaki`/`windows-rs` bindings, never by watching the actual flyout or a widget like Nock pick it up — that check is still owed
-- ⬜ macOS: `MPNowPlayingInfoCenter` (also via `souvlaki`), the same idea once there's a way to check it
+- ✅ macOS: Now Playing (`MPNowPlayingInfoCenter`, via `souvlaki`, pure Rust): Control Centre, lock screen, media keys
+- ⬜ Confirm Now Playing on a real Mac (only type-checked from Linux so far)
 
 ## 6. Packaging
 

@@ -121,9 +121,9 @@ fn token_request(form: &[(&str, &str)]) -> Result<Value, String> {
         Err(ureq::Error::Status(code, r)) => {
             let body: Value = r.into_json().unwrap_or(Value::Null);
             let msg = body["error_description"].as_str().or(body["error"].as_str()).unwrap_or("unknown error").to_string();
-            Err(format!("Spotify refused the sign-in ({code}: {msg})"))
+            Err(crate::i18n::trf("Spotify refused the sign-in ({}: {})", &[&code, &msg]))
         }
-        Err(e) => Err(format!("Couldn't reach Spotify ({e})")),
+        Err(e) => Err(crate::i18n::trf("Couldn't reach Spotify ({})", &[&e])),
     }
 }
 
@@ -132,10 +132,10 @@ fn token_request(form: &[(&str, &str)]) -> Result<Value, String> {
 pub fn login(client_id: &str) -> Result<User, String> {
     let client_id = client_id.trim();
     if client_id.len() < 20 || !client_id.chars().all(|c| c.is_ascii_alphanumeric()) {
-        return Err("That Client ID doesn't look right: copy the 32-letter code from your Spotify app's settings".into());
+        return Err(crate::i18n::tr("That Client ID doesn't look right: copy the 32-letter code from your Spotify app's settings").into());
     }
     let listener = TcpListener::bind(("127.0.0.1", REDIRECT_PORT))
-        .map_err(|e| format!("Couldn't listen for Spotify's answer on port {REDIRECT_PORT} ({e})"))?;
+        .map_err(|e| crate::i18n::trf("Couldn't listen for Spotify's answer on port {} ({})", &[&REDIRECT_PORT, &e]))?;
     listener.set_nonblocking(true).ok();
     let verifier = random_string(64);
     let state = random_string(16);
@@ -152,7 +152,7 @@ pub fn login(client_id: &str) -> Result<User, String> {
     let started = Instant::now();
     let (code, got_state) = loop {
         if started.elapsed() > Duration::from_secs(300) {
-            return Err("Sign-in timed out. Try again and approve the request in your browser.".into());
+            return Err(crate::i18n::tr("Sign-in timed out. Try again and approve the request in your browser.").into());
         }
         match listener.accept() {
             Ok((mut stream, _)) => {
@@ -180,16 +180,16 @@ pub fn login(client_id: &str) -> Result<User, String> {
                     }
                 }
                 let (title, text) = if err.is_some() {
-                    ("Sign-in cancelled", "You can close this tab and try again in Senthym.")
+                    (crate::i18n::tr("Sign-in cancelled"), crate::i18n::tr("You can close this tab and try again in Senthym."))
                 } else {
-                    ("Signed in to Spotify", "All set. You can close this tab and go back to Senthym.")
+                    (crate::i18n::tr("Signed in to Spotify"), crate::i18n::tr("All set. You can close this tab and go back to Senthym."))
                 };
                 let page = format!(
                     "<!doctype html><html><body style=\"background:#0b0b0f;color:#fff;font-family:sans-serif;text-align:center;padding-top:80px\"><h1 style=\"color:#1ed760\">{title}</h1><p>{text}</p></body></html>"
                 );
                 let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", page.len(), page);
                 if let Some(e) = err {
-                    return Err(if e == "access_denied" { "You cancelled the Spotify sign-in.".into() } else { format!("Spotify said: {e}") });
+                    return Err(if e == "access_denied" { crate::i18n::tr("You cancelled the Spotify sign-in.").into() } else { crate::i18n::trf("Spotify said: {}", &[&e]) });
                 }
                 match code {
                     Some(c) => break (c, st),
@@ -201,7 +201,7 @@ pub fn login(client_id: &str) -> Result<User, String> {
         }
     };
     if got_state.as_deref() != Some(state.as_str()) {
-        return Err("The sign-in answer didn't match this request; please try again.".into());
+        return Err(crate::i18n::tr("The sign-in answer didn't match this request; please try again.").into());
     }
     let v = token_request(&[
         ("grant_type", "authorization_code"),
@@ -217,7 +217,7 @@ pub fn login(client_id: &str) -> Result<User, String> {
         expires_at: now() + v["expires_in"].as_i64().unwrap_or(3600) - 60,
     };
     if auth.access_token.is_empty() {
-        return Err("Spotify didn't send a sign-in token".into());
+        return Err(crate::i18n::tr("Spotify didn't send a sign-in token").into());
     }
     save_auth(&auth);
     me()
@@ -228,7 +228,7 @@ pub fn open_in_browser(url: &str) {
 }
 
 fn token() -> Result<String, String> {
-    let a = AUTH.lock().unwrap().clone().ok_or("Not signed in to Spotify")?;
+    let a = AUTH.lock().unwrap().clone().ok_or(crate::i18n::tr("Not signed in to Spotify"))?;
     if a.expires_at > now() && !a.access_token.is_empty() {
         return Ok(a.access_token);
     }
@@ -261,13 +261,13 @@ fn get(url: &str) -> Result<Value, String> {
             Err(ureq::Error::Status(403, r)) => {
                 let body: Value = r.into_json().unwrap_or(Value::Null);
                 let msg = body["error"]["message"].as_str().unwrap_or("not allowed").to_string();
-                return Err(format!("Spotify refused this ({msg}). If your Spotify app is in development mode, add your account under “User Management” in the Spotify dashboard."));
+                return Err(crate::i18n::trf("Spotify refused this ({}). If your Spotify app is in development mode, add your account under “User Management” in the Spotify dashboard.", &[&msg]));
             }
-            Err(ureq::Error::Status(code, _)) => return Err(format!("Spotify answered {code}")),
-            Err(e) => return Err(format!("Couldn't reach Spotify ({e})")),
+            Err(ureq::Error::Status(code, _)) => return Err(crate::i18n::trf("Spotify answered {}", &[&code])),
+            Err(e) => return Err(crate::i18n::trf("Couldn't reach Spotify ({})", &[&e])),
         }
     }
-    Err("Spotify didn't answer".into())
+    Err(crate::i18n::tr("Spotify didn't answer").into())
 }
 
 /// Every page of a paged list, up to `max` items.
@@ -297,7 +297,7 @@ pub fn me() -> Result<User, String> {
     let v = get("/me")?;
     Ok(User {
         id: v["id"].as_str().unwrap_or("").to_string(),
-        name: v["display_name"].as_str().or(v["id"].as_str()).unwrap_or("Spotify user").to_string(),
+        name: v["display_name"].as_str().or(v["id"].as_str()).unwrap_or(crate::i18n::tr("Spotify user")).to_string(),
         image: best_image(&v),
         product: v["product"].as_str().unwrap_or("").to_string(),
     })
@@ -594,9 +594,9 @@ pub fn find_on_youtube(t: &Track, allow_videos: bool) -> Result<String, String> 
         .map(Ok)
         .unwrap_or_else(|| {
             if allow_videos {
-                candidates(t, true)?.into_iter().next().ok_or_else(|| format!("couldn't find “{}” on YouTube Music", t.title))
+                candidates(t, true)?.into_iter().next().ok_or_else(|| crate::i18n::trf("couldn't find “{}” on YouTube Music", &[&(t.title)]))
             } else {
-                Err(format!("couldn't find “{}” on YouTube Music", t.title))
+                Err(crate::i18n::trf("couldn't find “{}” on YouTube Music", &[&(t.title)]))
             }
         })
 }

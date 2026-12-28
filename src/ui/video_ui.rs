@@ -1,8 +1,11 @@
 //! Music video in the Now playing panel, its mini player and full-screen view.
 
+use crate::theme;
 use super::widgets::*;
 use crate::app::{Action, App, Route};
 use egui::{pos2, vec2, Align2, Color32, Rect, Sense, Stroke, Ui};
+const TEXT: Color32 = Color32::WHITE;
+const SUB: Color32 = Color32::from_rgb(0xB3, 0xB3, 0xB3);
 
 const PIP_KEY: &str = "video_pip";
 const FS_KEY: &str = "video_fs";
@@ -51,7 +54,7 @@ fn draw_picture(ui: &mut Ui, app: &mut App, rect: Rect, rounding: f32) {
                 ui.painter().rect_filled(rect, rounding, Color32::from_black_alpha(120));
             }
             if app.video.as_ref().map(|v| v.error.is_some()).unwrap_or(false) {
-                ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Couldn't load the video", reg(13.0), TEXT);
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, crate::i18n::tr("Couldn't load the video"), reg(13.0), TEXT);
             } else {
                 spinner_arc(ui, rect.center(), 12.0, TEXT);
             }
@@ -102,14 +105,14 @@ fn quality_menu(ui: &mut Ui, app: &mut App) {
     let cur = app.store.settings.video_quality;
     let eff = app.video.as_ref().map(|v| v.height).unwrap_or(0);
     let head = match (eff, app.video_switching_to()) {
-        (e, Some(to)) if e > 0 => format!("Video quality • {e}p → {to}p…"),
-        (e, _) if e > 0 => format!("Video quality • {e}p"),
-        _ => "Video quality".to_string(),
+        (e, Some(to)) if e > 0 => crate::i18n::trf("Video quality • {}p → {}p…", &[&e, &to]),
+        (e, _) if e > 0 => crate::i18n::trf("Video quality • {}p", &[&e]),
+        _ => crate::i18n::tr("Video quality").to_string(),
     };
-    ui.label(egui::RichText::new(head).font(bold(12.0)).color(TEXT));
+    ui.label(egui::RichText::new(head).font(bold(12.0)).color(theme::text()));
     ui.add_space(6.0);
     let rows: [(u32, &str, Option<&str>); 6] = [
-        (0, "Auto", Some("Video quality adjusts based on your connection")),
+        (0, crate::i18n::tr("Auto"), Some(crate::i18n::tr("Video quality adjusts based on your connection"))),
         (1080, "1080p (HD)", None),
         (720, "720p", None),
         (480, "480p", None),
@@ -123,18 +126,18 @@ fn quality_menu(ui: &mut Ui, app: &mut App) {
             ui.painter().rect_filled(r, 6.0, Color32::from_white_alpha(14));
         }
         let selected = q == cur;
-        let col = if selected { ACCENT } else { TEXT };
+        let col = if selected { theme::accent() } else { theme::text() };
         let ty = if note.is_some() { r.top() + 16.0 } else { r.center().y };
         ui.painter().text(pos2(r.left() + 8.0, ty), Align2::LEFT_CENTER, name, reg(15.0), col);
         if let Some(n) = note {
-            let mut job = egui::text::LayoutJob::simple(n.to_string(), reg(12.0), SUB, r.width() - 56.0);
+            let mut job = egui::text::LayoutJob::simple(n.to_string(), reg(12.0), theme::muted(), r.width() - 56.0);
             job.wrap.max_rows = 2;
             let g = ui.fonts(|f| f.layout_job(job));
-            ui.painter().galley(pos2(r.left() + 8.0, r.top() + 28.0), g, SUB);
+            ui.painter().galley(pos2(r.left() + 8.0, r.top() + 28.0), g, theme::muted());
         }
         if selected {
             let c = pos2(r.right() - 18.0, if note.is_some() { r.top() + 22.0 } else { r.center().y });
-            ui.painter().add(egui::Shape::line(vec![c + vec2(-5.0, 0.0), c + vec2(-1.5, 4.0), c + vec2(5.5, -4.0)], Stroke::new(2.0_f32, ACCENT)));
+            ui.painter().add(egui::Shape::line(vec![c + vec2(-5.0, 0.0), c + vec2(-1.5, 4.0), c + vec2(5.5, -4.0)], Stroke::new(2.0_f32, theme::accent())));
         }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !selected {
             app.actions.push(Action::SetVideoHeight(q));
@@ -197,7 +200,7 @@ pub fn video_block(ui: &mut Ui, app: &mut App, w: f32, expand_btn: bool) {
         let mut x = r.right() - 26.0;
         if expand_btn {
             let c = pos2(x, y);
-            let b = round_btn(ui, c, "vid_expand", "Expand Now Playing view", true);
+            let b = round_btn(ui, c, "vid_expand", crate::i18n::tr("Expand Now Playing view"), true);
             paint_resize_icon(ui, c);
             if b.clicked() {
                 app.actions.push(Action::Navigate(Route::Player));
@@ -205,7 +208,7 @@ pub fn video_block(ui: &mut Ui, app: &mut App, w: f32, expand_btn: bool) {
             x -= 40.0;
         }
         let c = pos2(x, y);
-        let b = round_btn(ui, c, "vid_fs", "Full screen", false);
+        let b = round_btn(ui, c, "vid_fs", crate::i18n::tr("Full screen"), false);
         paint_fullscreen(ui, c, false);
         if b.clicked() {
             ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(FS_KEY), true));
@@ -214,14 +217,14 @@ pub fn video_block(ui: &mut Ui, app: &mut App, w: f32, expand_btn: bool) {
         x -= 40.0;
         let c = pos2(x, y);
         let pip_on: bool = ui.ctx().data(|d| d.get_temp(egui::Id::new(PIP_KEY))).unwrap_or(false);
-        let b = round_btn(ui, c, "vid_pip", if pip_on { "Close mini player" } else { "Mini player" }, false);
+        let b = round_btn(ui, c, "vid_pip", if pip_on { crate::i18n::tr("Close mini player") } else { crate::i18n::tr("Mini player") }, false);
         paint_pip(ui, c);
         if b.clicked() {
             ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(PIP_KEY), !pip_on));
         }
         x -= 40.0;
         let c = pos2(x, y);
-        let gear = round_btn(ui, c, "vid_gear", "Quality", false);
+        let gear = round_btn(ui, c, "vid_gear", crate::i18n::tr("Quality"), false);
         paint_gear(ui, c);
         hd_badge(ui, c, app);
         if gear.clicked() {
@@ -233,7 +236,7 @@ pub fn video_block(ui: &mut Ui, app: &mut App, w: f32, expand_btn: bool) {
         seek_bar(ui, app, Rect::from_min_max(pos2(r.left() + 12.0, r.bottom() - 14.0), pos2(r.right() - 12.0, r.bottom() - 10.0)), "vid_seek");
     }
     ui.add_space(14.0);
-    if switch_pill(ui, "Switch to audio") {
+    if switch_pill(ui, crate::i18n::tr("Switch to audio")) {
         app.actions.push(Action::SetVideoMode(false));
     }
 }
@@ -299,13 +302,13 @@ fn mini_player(ctx: &egui::Context, app: &mut App) {
                 if ui.rect_contains_pointer(r) {
                     super::screens::gradient(ui, Rect::from_min_size(r.min, vec2(r.width(), 44.0)), Color32::from_black_alpha(150), Color32::from_black_alpha(0));
                     let c = pos2(r.right() - 22.0, r.top() + 22.0);
-                    let b = round_btn(ui, c, "mini_close", "Close mini player", false);
+                    let b = round_btn(ui, c, "mini_close", crate::i18n::tr("Close mini player"), false);
                     ui.painter().text(c, Align2::CENTER_CENTER, "✕", bold(14.0), TEXT);
                     if b.clicked() {
                         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(PIP_KEY), false));
                     }
                     let c = pos2(r.right() - 62.0, r.top() + 22.0);
-                    let b = round_btn(ui, c, "mini_fs", "Full screen", false);
+                    let b = round_btn(ui, c, "mini_fs", crate::i18n::tr("Full screen"), false);
                     paint_fullscreen(ui, c, false);
                     if b.clicked() {
                         ui.ctx().data_mut(|d| {
@@ -393,7 +396,7 @@ fn fullscreen(ctx: &egui::Context, app: &mut App) {
             ui.painter().text(pos2(r.right() - 120.0, by), Align2::RIGHT_CENTER, crate::model::format_ms(dur), reg(14.0), TEXT);
             seek_bar(ui, app, Rect::from_min_max(pos2(r.left() + 160.0, by - 2.0), pos2(r.right() - 200.0, by + 2.0)), "full_seek");
             let ec = pos2(r.right() - 60.0, by);
-            let eb = round_btn(ui, ec, "full_exit", "Exit full screen (Esc)", false);
+            let eb = round_btn(ui, ec, "full_exit", crate::i18n::tr("Exit full screen (Esc)"), false);
             paint_fullscreen(ui, ec, true);
             if eb.clicked() {
                 exit(ui.ctx());
@@ -448,14 +451,14 @@ pub fn video_page(ui: &mut Ui, app: &mut App, t: &crate::model::Track) {
     let y = hero.top() + 36.0;
     let mut x = hero.right() - 34.0;
     let c = pos2(x, y);
-    let b = round_btn(ui, c, "vp_collapse", "Collapse Now Playing view", false);
+    let b = round_btn(ui, c, "vp_collapse", crate::i18n::tr("Collapse Now Playing view"), false);
     super::paint_resize_pub(ui.painter(), Rect::from_center_size(c, vec2(18.0, 18.0)), TEXT);
     if b.clicked() {
         app.actions.push(if app.back.is_empty() { Action::Navigate(Route::Home) } else { Action::Back });
     }
     x -= 42.0;
     let c = pos2(x, y);
-    let b = round_btn(ui, c, "vp_fs", "Full screen", false);
+    let b = round_btn(ui, c, "vp_fs", crate::i18n::tr("Full screen"), false);
     paint_fullscreen(ui, c, false);
     if b.clicked() {
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(FS_KEY), true));
@@ -463,7 +466,7 @@ pub fn video_page(ui: &mut Ui, app: &mut App, t: &crate::model::Track) {
     }
     x -= 42.0;
     let c = pos2(x, y);
-    let more = round_btn(ui, c, "vp_more", "More", false);
+    let more = round_btn(ui, c, "vp_more", crate::i18n::tr("More"), false);
     for k in -1..=1 {
         ui.painter().circle_filled(c + vec2(k as f32 * 6.0, 0.0), 1.8, TEXT);
     }
@@ -474,13 +477,13 @@ pub fn video_page(ui: &mut Ui, app: &mut App, t: &crate::model::Track) {
     let pip_on: bool = ui.ctx().data(|d| d.get_temp(egui::Id::new(PIP_KEY))).unwrap_or(false);
     egui::popup::popup_above_or_below_widget(ui, more_id, &more, egui::AboveOrBelow::Below, egui::PopupCloseBehavior::CloseOnClick, |ui| {
         ui.set_min_width(150.0);
-        if ui.button(if pip_on { "Close mini player" } else { "Mini player" }).clicked() {
+        if ui.button(if pip_on { crate::i18n::tr("Close mini player") } else { crate::i18n::tr("Mini player") }).clicked() {
             ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(PIP_KEY), !pip_on));
         }
     });
     x -= 42.0;
     let c = pos2(x, y);
-    let gear = round_btn(ui, c, "vp_gear", "Quality", false);
+    let gear = round_btn(ui, c, "vp_gear", crate::i18n::tr("Quality"), false);
     paint_gear(ui, c);
     hd_badge(ui, c, app);
     let gear_id = ui.id().with("vp_quality_popup");
@@ -491,12 +494,12 @@ pub fn video_page(ui: &mut Ui, app: &mut App, t: &crate::model::Track) {
     quality_menu(ui, app);
     });
     x -= 22.0;
-    let tw = ui.fonts(|f| f.layout_no_wrap("Switch to audio".to_string(), bold(14.0), TEXT)).size().x;
+    let tw = ui.fonts(|f| f.layout_no_wrap(crate::i18n::tr("Switch to audio").to_string(), bold(14.0), TEXT)).size().x;
     let pill = Rect::from_min_max(pos2(x - tw - 52.0, y - 18.0), pos2(x, y + 18.0));
     let pr = ui.interact(pill, ui.id().with("vp_switch"), Sense::click());
     ui.painter().rect_filled(pill, 18.0, Color32::from_black_alpha(if pr.hovered() { 190 } else { 140 }));
     ui.painter().text(pos2(pill.left() + 20.0, y), Align2::CENTER_CENTER, "♫", bold(16.0), TEXT);
-    ui.painter().text(pos2(pill.left() + 38.0, y), Align2::LEFT_CENTER, "Switch to audio", bold(14.0), TEXT);
+    ui.painter().text(pos2(pill.left() + 38.0, y), Align2::LEFT_CENTER, crate::i18n::tr("Switch to audio"), bold(14.0), TEXT);
     if pr.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         app.actions.push(Action::SetVideoMode(false));
     }
@@ -505,7 +508,7 @@ pub fn video_page(ui: &mut Ui, app: &mut App, t: &crate::model::Track) {
     // peeking in); scrolling down reveals the whole row.
     let left = hero.left() + hero.width() * 0.2;
     let row_top = view_bottom - 22.0;
-    ui.painter().text(pos2(left, row_top - 40.0), Align2::LEFT_CENTER, "Related music videos", bold(22.0), TEXT);
+    ui.painter().text(pos2(left, row_top - 40.0), Align2::LEFT_CENTER, crate::i18n::tr("Related music videos"), bold(22.0), TEXT);
     if let Some(crate::app::Loadable::Ready(vids)) = app.np_related.get(&t.key()).cloned() {
         for (i, v) in vids.iter().enumerate() {
             let cr = Rect::from_min_size(pos2(left + i as f32 * 256.0, row_top), vec2(240.0, 175.0));

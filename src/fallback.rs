@@ -139,7 +139,7 @@ pub fn fetch_song(t: &Track, video_id: &str, quality: Quality) -> (Result<PathBu
             Err(_) => break,
         }
     }
-    (Err(err.unwrap_or_else(|| "this song couldn't be fetched".into())), None)
+    (Err(err.unwrap_or_else(|| crate::i18n::tr("this song couldn't be fetched").into())), None)
 }
 
 /// The song's sound from SoundCloud: the best matches in turn (label uploads there are often locked).

@@ -1,6 +1,6 @@
 [package]
 name = "senthym"
-version = "1.1.8"
+version = "1.2.0"
 edition = "2021"
 license = "GPL-3.0-only"
 description = "Senthym: a desktop music player for Linux, Windows and macOS. Your Music. Your Freedom."
@@ -32,12 +32,11 @@ base64 = "0.22"
 sha1 = "0.10"
 md-5 = "0.10"
 rfd = { version = "0.14", default-features = false, features = ["xdg-portal", "async-std"] }
+ab_glyph = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 zip = { version = "8", default-features = false, features = ["deflate"] }
-# SMTC (the media flyout, hardware media keys, third-party "notch" widgets): a Windows-only API,
-# so Windows only (src/smtc.rs). `raw-window-handle` matches eframe's own version, for the HWND.
-souvlaki = "0.9"
+# `raw-window-handle` matches eframe's own version, for the HWND that SMTC needs (src/smtc.rs).
 raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -93,3 +92,10 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+sys-locale = "0.3"
+
+# The system's media controls: SMTC on Windows, Now Playing on macOS (src/smtc.rs).
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies.souvlaki]
+version = "0.9"

@@ -45,18 +45,18 @@ pub fn install_latest() -> Result<String, String> {
     let resp = ureq::get(&format!("https://github.com/yt-dlp/yt-dlp/releases/latest/download/{}", crate::sys::ENGINE_ASSET))
         .timeout(std::time::Duration::from_secs(120))
         .call()
-        .map_err(|e| format!("Couldn't download the Senthym streaming engine ({e})"))?;
+        .map_err(|e| crate::i18n::trf("Couldn't download the Senthym streaming engine ({})", &[&e]))?;
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut std::io::Read::take(resp.into_reader(), 80 * 1024 * 1024), &mut bytes).map_err(|e| e.to_string())?;
     if bytes.len() < 100_000 {
-        return Err("The Senthym streaming engine download looks broken".into());
+        return Err(crate::i18n::tr("The Senthym streaming engine download looks broken").into());
     }
     // The program is run on this computer, so it is only installed when it matches the checksum that
     // the project publishes next to it.
     let sums = ureq::get(SUMS_URL)
         .timeout(std::time::Duration::from_secs(30))
         .call()
-        .map_err(|e| format!("Couldn't check the Senthym streaming engine download ({e})"))?
+        .map_err(|e| crate::i18n::trf("Couldn't check the Senthym streaming engine download ({})", &[&e]))?
         .into_string()
         .map_err(|e| e.to_string())?;
     let expected = sums
@@ -68,13 +68,13 @@ pub fn install_latest() -> Result<String, String> {
                 _ => None,
             }
         })
-        .ok_or("The Senthym streaming engine's checksum wasn't found")?;
+        .ok_or(crate::i18n::tr("The Senthym streaming engine's checksum wasn't found"))?;
     let got: String = {
         use sha2::Digest;
         sha2::Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect()
     };
     if got != expected {
-        return Err("The Senthym streaming engine download doesn't match its checksum, so it was not installed".into());
+        return Err(crate::i18n::tr("The Senthym streaming engine download doesn't match its checksum, so it was not installed").into());
     }
     let tmp = dest.with_extension("part");
     std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
@@ -86,9 +86,9 @@ pub fn install_latest() -> Result<String, String> {
     std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
     version_of(&dest).ok_or_else(|| {
         if cfg!(windows) {
-            "The Senthym streaming engine won't start. On Windows 10 this usually means the Microsoft Visual C++ Redistributable (x64) is missing: install it from aka.ms/vs/17/release/vc_redist.x64.exe and try again".into()
+            crate::i18n::tr("The Senthym streaming engine won't start. On Windows 10 this usually means the Microsoft Visual C++ Redistributable (x64) is missing: install it from aka.ms/vs/17/release/vc_redist.x64.exe and try again").into()
         } else {
-            "The Senthym streaming engine won't start".to_string()
+            crate::i18n::tr("The Senthym streaming engine won't start").to_string()
         }
     })
 }
@@ -111,10 +111,142 @@ pub fn ensure() -> Result<PathBuf, String> {
     }
 }
 
+/// The folder made inside the one the person picks, so nothing of theirs is ever mixed with the cache.
+const CACHE_FOLDER_NAME: &str = "Senthym Cache";
+
+/// Where the choice is remembered (read before anything else is loaded, so it has its own file).
+fn cache_choice_file() -> PathBuf {
+    data_dir().join("song-cache.txt")
+}
+
+/// The song cache the person chose, if they chose one.
+pub fn custom_cache() -> Option<PathBuf> {
+    static CHOICE: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    CHOICE.get_or_init(|| {
+        let saved = std::fs::read_to_string(cache_choice_file()).unwrap_or_default();
+        let saved = saved.trim_end_matches(['\r', '\n']);
+        *CUSTOM_CACHE.lock().unwrap() = (!saved.is_empty()).then(|| PathBuf::from(saved));
+    });
+    CUSTOM_CACHE.lock().unwrap().clone()
+}
+
+static CUSTOM_CACHE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+pub fn default_audio_cache() -> PathBuf {
+    cache_dir().join("audio")
+}
+
+/// The chosen folder, unless the disk it is on is gone (it is never recreated somewhere else).
+fn usable(custom: Option<PathBuf>) -> Option<PathBuf> {
+    let c = custom?;
+    if !c.parent()?.is_dir() {
+        return None;
+    }
+    std::fs::create_dir_all(&c).ok()?;
+    Some(c)
+}
+
+/// True when a folder was chosen but cannot be used right now.
+pub fn custom_cache_missing() -> bool {
+    custom_cache().is_some_and(|c| usable(Some(c)).is_none())
+}
+
 pub fn audio_cache() -> PathBuf {
-    let d = cache_dir().join("audio");
+    if let Some(d) = usable(custom_cache()) {
+        return d;
+    }
+    let d = default_audio_cache();
     let _ = std::fs::create_dir_all(&d);
     d
+}
+
+/// The cache folder to use for the folder the person picked.
+fn cache_inside(picked: &Path) -> PathBuf {
+    if picked.file_name().is_some_and(|n| n == CACHE_FOLDER_NAME) {
+        picked.to_path_buf()
+    } else {
+        picked.join(CACHE_FOLDER_NAME)
+    }
+}
+
+/// Keep new songs in `picked` from now on (`None`: the default place). Returns the old and new folders,
+/// for `move_songs`. Nothing changes when the folder cannot be written to.
+pub fn set_cache_folder(picked: Option<&Path>) -> std::io::Result<(PathBuf, PathBuf)> {
+    let old = audio_cache();
+    let new = picked.map(cache_inside);
+    let dir = new.clone().unwrap_or_else(default_audio_cache);
+    std::fs::create_dir_all(&dir)?;
+    let probe = dir.join("write-test.part");
+    std::fs::write(&probe, b"ok")?;
+    std::fs::remove_file(&probe)?;
+    match &new {
+        Some(n) => std::fs::write(cache_choice_file(), n.to_string_lossy().as_bytes())?,
+        None => match std::fs::remove_file(cache_choice_file()) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        },
+    }
+    custom_cache(); // make sure the saved choice was read before replacing it
+    *CUSTOM_CACHE.lock().unwrap() = new;
+    Ok((old, dir))
+}
+
+/// Only files the cache itself makes are ever moved, counted or deleted.
+fn is_cache_file(p: &Path) -> bool {
+    p.is_file()
+        && p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| ["m4a", "webm", "opus", "mp4", "mp3", "flac", "ogg", "aac", "wav", "part", "ytdl", "temp"].contains(&e) || e.starts_with("part-"))
+}
+
+fn cache_files(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| is_cache_file(p)).collect()).unwrap_or_default()
+}
+
+/// Take the saved songs along to the new folder, also across disks. Unfinished downloads stay behind.
+/// Returns how many songs could not be moved (they stay where they were).
+pub fn move_songs(old: &Path, new: &Path) -> usize {
+    if old == new || std::fs::canonicalize(old).ok() == std::fs::canonicalize(new).ok() {
+        return 0;
+    }
+    let mut failed = 0;
+    for from in cache_files(old) {
+        if from.extension().is_some_and(|e| e.to_string_lossy().starts_with("part") || e == "ytdl" || e == "temp") {
+            continue;
+        }
+        let Some(name) = from.file_name() else { continue };
+        let to = new.join(name);
+        if to.exists() {
+            let _ = std::fs::remove_file(&from);
+        } else if std::fs::rename(&from, &to).is_err() && copy_song(&from, &to).is_err() {
+            failed += 1;
+        }
+    }
+    failed
+}
+
+/// Copy under a temporary name first, so a half copied song is never played.
+fn copy_song(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut name = to.as_os_str().to_owned();
+    name.push(".part");
+    let tmp = PathBuf::from(name);
+    let done = std::fs::copy(from, &tmp).and_then(|_| {
+        // Keep the age: the songs used longest ago are removed first.
+        if let Ok(t) = std::fs::metadata(from).and_then(|m| m.modified()) {
+            let _ = std::fs::File::options().append(true).open(&tmp).and_then(|f| f.set_modified(t));
+        }
+        std::fs::rename(&tmp, to)
+    });
+    match done {
+        Ok(()) => {
+            let _ = std::fs::remove_file(from);
+            Ok(())
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
 }
 
 /// A song already in the cache, if any.
@@ -257,22 +389,22 @@ pub fn browser_help(browser: &str, raw: &str) -> String {
     let low = raw.to_lowercase();
     let chromium_family = matches!(browser, "chrome" | "edge" | "brave" | "vivaldi" | "opera" | "chromium");
     if low.contains("could not copy") || low.contains("database is locked") || low.contains("permission denied") || low.contains("being used by another process") {
-        return format!("{name} is still open and keeps its sign-in locked. Close {name} completely (also from the tray icon near the clock) and press Connect again.");
+        return crate::i18n::trf("{} is still open and keeps its sign-in locked. Close {} completely (also from the tray icon near the clock) and press Connect again.", &[&name, &name]);
     }
     if low.contains("dpapi") || low.contains("decrypt") || low.contains("app-bound") || low.contains("app bound") {
         return if cfg!(windows) && chromium_family {
-            format!("{name} on Windows protects its sign-in so other programs can't read it. Pick Firefox instead (sign in to music.youtube.com there once), or use Senthym without an account.")
+            crate::i18n::trf("{} on Windows protects its sign-in so other programs can't read it. Pick Firefox instead (sign in to music.youtube.com there once), or use Senthym without an account.", &[&name])
         } else {
-            format!("Senthym couldn't decrypt {name}'s sign-in ({raw}).")
+            crate::i18n::trf("Senthym couldn't decrypt {}'s sign-in ({}).", &[&name, &raw])
         };
     }
     if low.contains("could not find") || low.contains("no such file") || low.contains("not found") || low.contains("unsupported browser") {
-        return format!("Senthym couldn't find a {name} profile on this computer. Pick the browser you use, and sign in to music.youtube.com in it first.");
+        return crate::i18n::trf("Senthym couldn't find a {} profile on this computer. Pick the browser you use, and sign in to music.youtube.com in it first.", &[&name]);
     }
     if low.contains("keyring") || low.contains("secretstorage") || low.contains("kwallet") {
-        return format!("{name}'s sign-in is stored in your system keyring, which Senthym couldn't open. Unlock the keyring and try again.");
+        return crate::i18n::trf("{}'s sign-in is stored in your system keyring, which Senthym couldn't open. Unlock the keyring and try again.", &[&name]);
     }
-    format!("Couldn't read your Google sign-in from {name}: {raw}")
+    crate::i18n::trf("Couldn't read your Google sign-in from {}: {}", &[&name, &raw])
 }
 
 /// JavaScript runtimes found on this computer. yt-dlp needs one to solve YouTube's signature
@@ -406,7 +538,7 @@ fn run_ytdlp_once(bin: &Path, url: &str, quality: Quality, out_template: &str, w
         .args(["-f", quality.ytdlp_format()])
         .args(["-o", out_template, "--print", "after_move:filepath", &url])
         .output()
-        .map_err(|e| format!("Couldn't start the Senthym streaming engine ({e})"))?;
+        .map_err(|e| crate::i18n::trf("Couldn't start the Senthym streaming engine ({})", &[&e]))?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     let path = stdout.lines().last().unwrap_or("").trim().to_string();
     if out.status.success() && !path.is_empty() && Path::new(&path).exists() {
@@ -415,7 +547,7 @@ fn run_ytdlp_once(bin: &Path, url: &str, quality: Quality, out_template: &str, w
     let err = String::from_utf8_lossy(&out.stderr);
     let msg = err.lines().filter(|l| l.contains("ERROR")).last().unwrap_or("unknown error").replace("ERROR: ", "");
     if msg.contains("Sign in to confirm") || msg.contains("age") && msg.contains("Sign in") || msg.contains("cookies") {
-        return Err(format!("{msg} — open Settings › YouTube Music account and pick the browser where you're signed in to YouTube"));
+        return Err(crate::i18n::trf("{} — open Settings › YouTube Music account and pick the browser where you're signed in to YouTube", &[&msg]));
     }
     Err(msg)
 }
@@ -443,7 +575,7 @@ fn attempt_direct(bin: &Path, page_url: &str, format: &str, cookies: bool, js: b
         .args(["-q", "--no-warnings", "--no-playlist", "-f", format])
         .args(["--print", "%(url)s\t%(ext)s", page_url])
         .output()
-        .map_err(|e| format!("Couldn't start the Senthym streaming engine ({e})"))?;
+        .map_err(|e| crate::i18n::trf("Couldn't start the Senthym streaming engine ({})", &[&e]))?;
     if out.status.success() {
         let text = String::from_utf8_lossy(&out.stdout);
         if let Some(line) = text.lines().rev().find(|l| l.starts_with("http")) {
@@ -613,7 +745,7 @@ fn attempt_lines(bin: &Path, page_url: &str, format: &str, cookies: bool, js: bo
         .args(["-q", "--no-warnings", "--no-playlist", "-f", format])
         .args(["--print", "%(url)s", page_url])
         .output()
-        .map_err(|e| format!("Couldn't start the Senthym streaming engine ({e})"))?;
+        .map_err(|e| crate::i18n::trf("Couldn't start the Senthym streaming engine ({})", &[&e]))?;
     let lines: Vec<String> = String::from_utf8_lossy(&out.stdout).lines().filter(|l| l.starts_with("http")).map(String::from).collect();
     if out.status.success() && !lines.is_empty() {
         note_ok((cookies, js));
@@ -713,16 +845,16 @@ fn fetch_target(target: &str, quality: Quality) -> Result<PathBuf, String> {
         Err(e) => {
             // An old helper is the usual reason: update once and try again.
             if install_latest().is_ok() {
-                run_ytdlp(&managed_path(), target, quality, &template).map_err(|e| format!("Couldn't get this song: {e}"))?
+                run_ytdlp(&managed_path(), target, quality, &template).map_err(|e| crate::i18n::trf("Couldn't get this song: {}", &[&e]))?
             } else {
-                return Err(format!("Couldn't get this song: {e}"));
+                return Err(crate::i18n::trf("Couldn't get this song: {}", &[&e]));
             }
         }
     };
     prune_cache();
     if !crate::audio::decode::is_playable(&path) {
         let _ = std::fs::remove_file(&path);
-        return Err("the downloaded audio is damaged, please try again".into());
+        return Err(crate::i18n::tr("the downloaded audio is damaged, please try again").into());
     }
     Ok(PathBuf::from(path))
 }
@@ -735,12 +867,11 @@ fn touch(p: &Path) {
 
 /// Keep the cache under its size limit, removing the songs used longest ago.
 fn prune_cache() {
-    let Ok(rd) = std::fs::read_dir(audio_cache()) else { return };
-    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = rd
-        .filter_map(|e| e.ok())
-        .filter_map(|e| {
-            let m = e.metadata().ok()?;
-            Some((m.modified().ok()?, m.len(), e.path()))
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = cache_files(&audio_cache())
+        .into_iter()
+        .filter_map(|p| {
+            let m = std::fs::metadata(&p).ok()?;
+            Some((m.modified().ok()?, m.len(), p))
         })
         .collect();
     let mut total: u64 = files.iter().map(|f| f.1).sum();
@@ -756,16 +887,12 @@ fn prune_cache() {
 }
 
 pub fn cache_size() -> u64 {
-    std::fs::read_dir(audio_cache())
-        .map(|rd| rd.filter_map(|e| e.ok()).filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum())
-        .unwrap_or(0)
+    cache_files(&audio_cache()).iter().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).sum()
 }
 
 pub fn clear_cache() {
-    if let Ok(rd) = std::fs::read_dir(audio_cache()) {
-        for e in rd.flatten() {
-            let _ = std::fs::remove_file(e.path());
-        }
+    for p in cache_files(&audio_cache()) {
+        let _ = std::fs::remove_file(p);
     }
 }
 
@@ -781,7 +908,7 @@ pub fn download(track: &crate::model::Track, video_id: &str, quality: Quality, f
     }
     let src = fetch(video_id, quality)?;
     let dir = PathBuf::from(folder);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Can't create the music folder ({e})"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| crate::i18n::trf("Can't create the music folder ({})", &[&e]))?;
     let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("m4a");
     let name = safe_name(&format!("{} - {}", track.artist, track.title));
     let dest = dir.join(format!("{name}.{ext}"));
@@ -855,7 +982,7 @@ pub fn ensure_ffmpeg() -> Result<(), String> {
             return Ok(());
         }
     }
-    Err("ffmpeg.exe not found in the download".into())
+    Err(crate::i18n::tr("ffmpeg.exe not found in the download").into())
 }
 
 #[cfg(test)]
@@ -881,5 +1008,44 @@ mod browser_tests {
     #[test]
     fn unknown_errors_keep_their_text() {
         assert!(browser_help("firefox", "something odd").contains("something odd"));
+    }
+}
+
+#[cfg(test)]
+mod cache_folder_tests {
+    use super::*;
+
+    fn fresh(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("senthym-cache-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn moves_songs_and_leaves_other_files() {
+        let (old, new) = (fresh("old"), fresh("new"));
+        for f in ["a.m4a", "b.webm", "c.m4a.part", "notes.txt"] {
+            std::fs::write(old.join(f), f).unwrap();
+        }
+        assert_eq!(move_songs(&old, &new), 0);
+        assert!(new.join("a.m4a").exists() && new.join("b.webm").exists());
+        assert!(!old.join("a.m4a").exists());
+        assert!(old.join("notes.txt").exists() && old.join("c.m4a.part").exists());
+        assert_eq!(move_songs(&new, &new), 0);
+        assert!(new.join("a.m4a").exists());
+        copy_song(&new.join("a.m4a"), &old.join("a.m4a")).unwrap();
+        assert!(old.join("a.m4a").exists() && !new.join("a.m4a").exists());
+        let _ = (std::fs::remove_dir_all(old), std::fs::remove_dir_all(new));
+    }
+
+    #[test]
+    fn own_folder_and_missing_disk() {
+        let d = fresh("pick");
+        assert_eq!(cache_inside(&d), d.join(CACHE_FOLDER_NAME));
+        assert_eq!(cache_inside(&d.join(CACHE_FOLDER_NAME)), d.join(CACHE_FOLDER_NAME));
+        assert!(usable(Some(d.join(CACHE_FOLDER_NAME))).is_some());
+        assert!(usable(Some(d.join("gone").join(CACHE_FOLDER_NAME))).is_none());
+        let _ = std::fs::remove_dir_all(d);
     }
 }

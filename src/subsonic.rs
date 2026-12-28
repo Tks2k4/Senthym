@@ -100,7 +100,7 @@ fn get(a: &Auth, endpoint: &str, extra: &str) -> Result<Value, String> {
     let v: Value = resp.into_json().map_err(|e| e.to_string())?;
     let r = &v["subsonic-response"];
     if r["status"].as_str() != Some("ok") {
-        let msg = r["error"]["message"].as_str().unwrap_or("the server refused the request").to_string();
+        let msg = r["error"]["message"].as_str().unwrap_or(crate::i18n::tr("the server refused the request")).to_string();
         return Err(msg);
     }
     Ok(v)
@@ -111,7 +111,7 @@ fn get(a: &Auth, endpoint: &str, extra: &str) -> Result<Value, String> {
 pub fn ping(server: &str, username: &str, password: &str) -> Result<(), String> {
     let server = server.trim();
     if server.is_empty() || username.trim().is_empty() {
-        return Err("Enter a server address and a username.".into());
+        return Err(crate::i18n::tr("Enter a server address and a username.").into());
     }
     let a = Auth { server: server.to_string(), username: username.trim().to_string(), password: password.to_string() };
     get(&a, "ping", "").map(|_| ())
@@ -126,7 +126,7 @@ pub fn connect(server: &str, username: &str, password: &str) -> Result<(), Strin
 }
 
 fn with_auth<T>(f: impl FnOnce(&Auth) -> Result<T, String>) -> Result<T, String> {
-    let a = current().ok_or_else(|| "Not connected to a server".to_string())?;
+    let a = current().ok_or_else(|| crate::i18n::tr("Not connected to a server").to_string())?;
     f(&a)
 }
 
@@ -237,7 +237,7 @@ pub fn fetch(id: &str) -> Result<PathBuf, String> {
     if let Some(p) = crate::helper::cached(&format!("sub_{id}")) {
         return Ok(p);
     }
-    let url = stream_url(id).ok_or_else(|| "Not connected to a server".to_string())?;
+    let url = stream_url(id).ok_or_else(|| crate::i18n::tr("Not connected to a server").to_string())?;
     let resp = ureq::get(&url).timeout(Duration::from_secs(120)).call().map_err(|e| e.to_string())?;
     let ext = match resp.content_type() {
         "audio/flac" => "flac",

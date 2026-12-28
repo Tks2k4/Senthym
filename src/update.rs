@@ -12,7 +12,7 @@ pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 /// The version to compare against (a developer can pretend to be older to try the update flow).
 pub fn current() -> String {
-    std::env::var("SENTHYM_FAKE_VERSION").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| CURRENT.to_string())
+    std::env::var("SENTHYM_FAKE_VERSION").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| CURRENT.strip_suffix(".0").unwrap_or(CURRENT).to_string())
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,9 +110,9 @@ impl Kind {
             Kind::AppImage => "AppImage",
             Kind::Deb => ".deb package",
             Kind::Rpm => ".rpm package",
-            Kind::Windows => "Windows program",
+            Kind::Windows => crate::i18n::tr("Windows program"),
             Kind::MacOs => "macOS app",
-            Kind::Other => "this copy",
+            Kind::Other => crate::i18n::tr("this copy"),
         }
     }
 }
@@ -167,10 +167,10 @@ pub fn check(kind: &Kind) -> Result<Option<Release>, String> {
         .get(&format!("https://api.github.com/repos/{REPO}/releases/latest"))
         .set("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| format!("Couldn't reach GitHub ({e})"))?
+        .map_err(|e| crate::i18n::trf("Couldn't reach GitHub ({})", &[&e]))?
         .into_json()
         .map_err(|e| e.to_string())?;
-    let tag = v["tag_name"].as_str().ok_or("GitHub's answer had no version")?.to_string();
+    let tag = v["tag_name"].as_str().ok_or(crate::i18n::tr("GitHub's answer had no version"))?.to_string();
     if !is_newer(&tag, &current()) {
         return Ok(None);
     }
@@ -208,7 +208,7 @@ fn folder() -> PathBuf {
 /// Download the package (progress is counted in `got`), check it against its checksum, and return where
 /// it was saved. A file that doesn't match is deleted and never kept.
 pub fn download(rel: &Release, got: Arc<AtomicU64>) -> Result<PathBuf, String> {
-    let asset = rel.asset.as_ref().ok_or("This release has no package for how Senthym is installed here")?;
+    let asset = rel.asset.as_ref().ok_or(crate::i18n::tr("This release has no package for how Senthym is installed here"))?;
     let dir = folder();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let dest = dir.join(&asset.name);
@@ -216,7 +216,7 @@ pub fn download(rel: &Release, got: Arc<AtomicU64>) -> Result<PathBuf, String> {
     let resp = agent()
         .get(&asset.url)
         .call()
-        .map_err(|e| format!("Couldn't download the update ({e})"))?;
+        .map_err(|e| crate::i18n::trf("Couldn't download the update ({})", &[&e]))?;
     let mut reader = resp.into_reader();
     let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
     let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
@@ -224,7 +224,7 @@ pub fn download(rel: &Release, got: Arc<AtomicU64>) -> Result<PathBuf, String> {
     let limit = asset.size.max(1).saturating_add(1024 * 1024);
     let mut total = 0u64;
     loop {
-        let n = std::io::Read::read(&mut reader, &mut buf).map_err(|e| format!("The download stopped ({e})"))?;
+        let n = std::io::Read::read(&mut reader, &mut buf).map_err(|e| crate::i18n::trf("The download stopped ({})", &[&e]))?;
         if n == 0 {
             break;
         }
@@ -232,7 +232,7 @@ pub fn download(rel: &Release, got: Arc<AtomicU64>) -> Result<PathBuf, String> {
         // Never more than the release said the file is (plus a little).
         if asset.size > 0 && total > limit {
             let _ = std::fs::remove_file(&tmp);
-            return Err("The download is bigger than it should be, so it was thrown away".into());
+            return Err(crate::i18n::tr("The download is bigger than it should be, so it was thrown away").into());
         }
         sha2::Digest::update(&mut hasher, &buf[..n]);
         std::io::Write::write_all(&mut file, &buf[..n]).map_err(|e| e.to_string())?;
@@ -241,13 +241,13 @@ pub fn download(rel: &Release, got: Arc<AtomicU64>) -> Result<PathBuf, String> {
     drop(file);
     if asset.size > 0 && total != asset.size {
         let _ = std::fs::remove_file(&tmp);
-        return Err("The download is incomplete, please try again".into());
+        return Err(crate::i18n::tr("The download is incomplete, please try again").into());
     }
     let sum: String = sha2::Digest::finalize(hasher).iter().map(|b| format!("{b:02x}")).collect();
     match &asset.sha256 {
         Some(expected) if *expected != sum => {
             let _ = std::fs::remove_file(&tmp);
-            return Err("The download doesn't match its checksum, so it was not kept".into());
+            return Err(crate::i18n::tr("The download doesn't match its checksum, so it was not kept").into());
         }
         _ => {}
     }
@@ -301,16 +301,16 @@ pub fn install(kind: &Kind, file: &std::path::Path) -> Result<Outcome, String> {
             // running from the mount alone (see `running_from_appimage_mount`), which correctly
             // offers the package but never gives a path to overwrite — the honest fallback is
             // the same one already used when nothing more specific is known at all.
-            let Some(current) = appimage_path() else { return Ok(opened("Downloaded. Run the new AppImage to update.")) };
+            let Some(current) = appimage_path() else { return Ok(opened(crate::i18n::tr("Downloaded. Run the new AppImage to update."))) };
             let staged = current.with_extension("update");
-            std::fs::copy(file, &staged).map_err(|e| format!("Couldn't replace the AppImage ({e})"))?;
+            std::fs::copy(file, &staged).map_err(|e| crate::i18n::trf("Couldn't replace the AppImage ({})", &[&e]))?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 let _ = std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755));
             }
-            std::fs::rename(&staged, &current).map_err(|e| format!("Couldn't replace the AppImage ({e})"))?;
-            done("Updated. Opening the new version…", current, &[])
+            std::fs::rename(&staged, &current).map_err(|e| crate::i18n::trf("Couldn't replace the AppImage ({})", &[&e]))?;
+            done(crate::i18n::tr("Updated. Opening the new version…"), current, &[])
         }
         Kind::Windows => {
             // A running .exe can be renamed but not overwritten: move it aside, put the new one in its place.
@@ -318,18 +318,18 @@ pub fn install(kind: &Kind, file: &std::path::Path) -> Result<Outcome, String> {
             let _ = std::fs::remove_file(&old);
             let swapped = std::fs::rename(&exe, &old).is_ok() && std::fs::copy(file, &exe).is_ok();
             if swapped {
-                done("Updated. Opening the new version…", exe, &[])
+                done(crate::i18n::tr("Updated. Opening the new version…"), exe, &[])
             } else {
                 if old.exists() && !exe.exists() {
                     let _ = std::fs::rename(&old, &exe);
                 }
-                opened("Downloaded. Close Senthym and run the new file to update.")
+                opened(crate::i18n::tr("Downloaded. Close Senthym and run the new file to update."))
             }
         }
         Kind::MacOs => {
             // exe = Senthym.app/Contents/MacOS/senthym
             let bundle = exe.parent().and_then(|p| p.parent()).and_then(|p| p.parent()).map(|p| p.to_path_buf()).filter(|p| p.extension().map(|e| e == "app").unwrap_or(false));
-            let Some(bundle) = bundle else { return Ok(opened("Downloaded. Drag the new Senthym over the old one, then open it.")) };
+            let Some(bundle) = bundle else { return Ok(opened(crate::i18n::tr("Downloaded. Drag the new Senthym over the old one, then open it."))) };
             let mount = std::env::temp_dir().join(format!("senthym-update-{}", std::process::id()));
             let _ = std::fs::create_dir_all(&mount);
             let attached = ok({
@@ -346,34 +346,34 @@ pub fn install(kind: &Kind, file: &std::path::Path) -> Result<Outcome, String> {
             let _ = crate::sys::cmd("hdiutil").args(["detach", "-quiet", "-force"]).arg(&mount).output();
             let _ = std::fs::remove_dir(&mount);
             if copied {
-                done("Updated. Opening the new version…", PathBuf::from("open"), &[&bundle.to_string_lossy()])
+                done(crate::i18n::tr("Updated. Opening the new version…"), PathBuf::from("open"), &[&bundle.to_string_lossy()])
             } else {
-                opened("Downloaded. Drag the new Senthym over the old one, then open it.")
+                opened(crate::i18n::tr("Downloaded. Drag the new Senthym over the old one, then open it."))
             }
         }
         Kind::Deb => {
             let mut c = crate::sys::cmd("pkexec");
             c.args(["apt-get", "install", "-y", "--reinstall"]).arg(file);
-            if ok(c) { done("Updated. Opening the new version…", exe, &[]) } else { opened("Downloaded. Finish the install in the window that opened, then open Senthym again.") }
+            if ok(c) { done(crate::i18n::tr("Updated. Opening the new version…"), exe, &[]) } else { opened(crate::i18n::tr("Downloaded. Finish the install in the window that opened, then open Senthym again.")) }
         }
         Kind::Rpm => {
             let mut c = crate::sys::cmd("pkexec");
             c.args(["rpm", "-U", "--replacepkgs"]).arg(file);
-            if ok(c) { done("Updated. Opening the new version…", exe, &[]) } else { opened("Downloaded. Finish the install in the window that opened, then open Senthym again.") }
+            if ok(c) { done(crate::i18n::tr("Updated. Opening the new version…"), exe, &[]) } else { opened(crate::i18n::tr("Downloaded. Finish the install in the window that opened, then open Senthym again.")) }
         }
         Kind::Flatpak => {
             // From inside the sandbox the host's flatpak is reached through flatpak-spawn, when allowed.
             let mut c = crate::sys::cmd("flatpak-spawn");
             c.args(["--host", "flatpak", "install", "--user", "-y", "--noninteractive", "--reinstall"]).arg(file);
             if ok(c) {
-                done("Updated. Opening the new version…", PathBuf::from("flatpak-spawn"), &["--host", "flatpak", "run", "io.github.fabox_os.Senthym"])
+                done(crate::i18n::tr("Updated. Opening the new version…"), PathBuf::from("flatpak-spawn"), &["--host", "flatpak", "run", "io.github.fabox_os.Senthym"])
             } else {
-                opened("Downloaded. Finish the install in the window that opened, then open Senthym again.")
+                opened(crate::i18n::tr("Downloaded. Finish the install in the window that opened, then open Senthym again."))
             }
         }
         // However this copy got here, the AppImage downloaded above needs nothing installed:
         // just run it (it is already marked executable).
-        Kind::Other => opened("Downloaded. Run the new AppImage to update."),
+        Kind::Other => opened(crate::i18n::tr("Downloaded. Run the new AppImage to update.")),
     })
 }
 
