@@ -65,13 +65,8 @@ pub fn resizer(ui: &mut Ui, app: &mut App, panel: &str, rect: Rect, edge: Edge, 
             Edge::Corner => egui::CursorIcon::ResizeNwSe,
         });
     }
-    let color = if hot { theme::accent() } else { theme::overlay(60) };
-    if edge == Edge::Corner {
-        for k in [8.0, 14.0] {
-            let c = rect.right_bottom() - vec2(9.0, 9.0);
-            ui.painter().line_segment([c - vec2(k, 0.0), c - vec2(0.0, k)], Stroke::new(1.5_f32, color));
-        }
-    } else if hot || ui.ctx().pointer_hover_pos().is_some_and(|p| rect.contains(p)) {
+    // A floating panel's corner has no mark: the resize cursor shows it can be pulled.
+    if edge != Edge::Corner && (hot || ui.ctx().pointer_hover_pos().is_some_and(|p| rect.contains(p))) {
         // A short bar in the middle of the edge shows where to pull.
         edge_mark(ui, grip, edge, hot);
     }
