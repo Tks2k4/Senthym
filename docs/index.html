@@ -49,7 +49,7 @@ h2{font-size:clamp(28px,4vw,40px);margin:0 0 10px;letter-spacing:-.02em}
 .card h3{margin:0 0 6px;font-size:17px}.card p{margin:0;color:var(--dim);font-size:15px}
 .card em{font-style:normal;color:var(--accent);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
-.two img{width:100%;border-radius:12px;border:1px solid var(--line);display:block}
+.two img{width:100%;height:auto;border-radius:12px;border:1px solid var(--line);display:block}
 .cap{color:var(--dim);font-size:14px;margin:8px 0 0;text-align:center}
 .dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}
 code{background:#101a23;border:1px solid var(--line);border-radius:6px;padding:2px 7px;font-size:14px}
@@ -81,7 +81,7 @@ footer p{margin:6px 0;max-width:780px}.frow{display:flex;justify-content:space-b
 <body>
 <nav><div class="wrap">
   <a class="logo" href="#top"><img src="logo.png" alt="" width="28" height="28">Senthym</a>
-  <a class="l" href="#features">Features</a><a class="l" href="#screens">Screenshots</a>
+  <a class="l" href="#features">Features</a><a class="l" href="#themes">Themes</a><a class="l" href="#screens">Screenshots</a>
   <a class="l" href="#how">How it works</a><a class="l" href="#performance">Performance</a><a class="l" href="#status">Status</a>
   <a class="l" href="https://github.com/fabox-os/Senthym">GitHub</a>
   <a class="l dsc" href="https://discord.gg/6VjX67S67d" aria-label="Join the Senthym Discord" title="Join our Discord"><svg viewBox="0 0 127.14 96.36" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M107.7 8.07A105.15 105.15 0 0 0 81.47 0a72.06 72.06 0 0 0-3.36 6.83 97.68 97.68 0 0 0-29.11 0A72.37 72.37 0 0 0 45.64 0a105.89 105.89 0 0 0-26.25 8.09C2.79 32.65-1.71 56.6.54 80.21a105.73 105.73 0 0 0 32.17 16.15 77.7 77.7 0 0 0 6.89-11.11 68.42 68.42 0 0 1-10.85-5.18c.91-.66 1.8-1.34 2.66-2a75.57 75.57 0 0 0 64.32 0c.87.71 1.76 1.39 2.66 2a68.68 68.68 0 0 1-10.87 5.19 77 77 0 0 0 6.89 11.1 105.25 105.25 0 0 0 32.19-16.14c2.64-27.38-4.51-51.11-18.9-72.15ZM42.45 65.69C36.18 65.69 31 60 31 53s5-12.74 11.43-12.74S54 46 53.89 53s-5.05 12.69-11.44 12.69Zm42.24 0C78.41 65.69 73.25 60 73.25 53s5-12.74 11.44-12.74S96.23 46 96.12 53s-5.04 12.69-11.43 12.69Z"/></svg></a>
@@ -90,7 +90,7 @@ footer p{margin:6px 0;max-width:780px}.frow{display:flex;justify-content:space-b
 
 <header class="hero" id="top"><div class="wrap">
   <img class="hero-logo" src="logo-512.png" alt="Senthym logo"><br><br>
-  <div class="badge"><b>v1.1.7</b> Open source · GPL-3.0 · Linux, Windows &amp; macOS</div>
+  <div class="badge"><b>v1.2</b> Open source · GPL-3.0 · Linux, Windows &amp; macOS</div>
   <h1>Your Music.<span>Your Freedom.</span></h1>
   <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
   <p class="lead">Senthym is a <b>Spotify-style music player</b> written in pure Rust. Search and stream from YouTube Music and SoundCloud with <b>no ads, no subscription and no API keys</b>. Play your own files, read synced lyrics and watch official music videos up to 1080p.</p>
@@ -100,7 +100,7 @@ footer p{margin:6px 0;max-width:780px}.frow{display:flex;justify-content:space-b
     <a class="btn dbtn" href="https://discord.gg/6VjX67S67d"><svg viewBox="0 0 127.14 96.36" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M107.7 8.07A105.15 105.15 0 0 0 81.47 0a72.06 72.06 0 0 0-3.36 6.83 97.68 97.68 0 0 0-29.11 0A72.37 72.37 0 0 0 45.64 0a105.89 105.89 0 0 0-26.25 8.09C2.79 32.65-1.71 56.6.54 80.21a105.73 105.73 0 0 0 32.17 16.15 77.7 77.7 0 0 0 6.89-11.11 68.42 68.42 0 0 1-10.85-5.18c.91-.66 1.8-1.34 2.66-2a75.57 75.57 0 0 0 64.32 0c.87.71 1.76 1.39 2.66 2a68.68 68.68 0 0 1-10.87 5.19 77 77 0 0 0 6.89 11.1 105.25 105.25 0 0 0 32.19-16.14c2.64-27.38-4.51-51.11-18.9-72.15ZM42.45 65.69C36.18 65.69 31 60 31 53s5-12.74 11.43-12.74S54 46 53.89 53s-5.05 12.69-11.44 12.69Zm42.24 0C78.41 65.69 73.25 60 73.25 53s5-12.74 11.44-12.74S96.23 46 96.12 53s-5.04 12.69-11.43 12.69Z"/></svg> Join the Discord</a>
   </div>
   <div class="chips"><span>Linux, Windows &amp; macOS</span><span>Pure Rust</span><span>No ads, no keys</span><span>Free &amp; open source</span></div>
-  <div class="shot"><img src="screenshots/home-and-video.webp" alt="Senthym: the Home screen and the Now Playing panel showing a music video" width="2000" height="1132"></div>
+  <div class="shot"><img src="screenshots/home-and-video.webp" alt="Senthym: the Home screen and the Now Playing panel showing a music video" width="2000" height="1257"></div>
 </div></header>
 
 <section id="features"><div class="wrap">
@@ -118,8 +118,33 @@ footer p{margin:6px 0;max-width:780px}.frow{display:flex;justify-content:space-b
     <div class="card"><em>Autoplay</em><h3>Follows your taste</h3><p>When your queue ends, Senthym blends the radios around what you actually chose, adapts within a couple of songs and rests artists you skip.</p></div>
     <div class="card"><em>Reliable</em><h3>If a song fails, another source plays</h3><p>When a song can't be fetched, Senthym tries SoundCloud and another upload at once instead of skipping it, and tells you where it came from.</p></div>
     <div class="card"><em>Yours</em><h3>Your files and downloads</h3><p>Play music from your computer next to the online library, download songs to keep them offline, and sign in with Google to bring in your own library.</p></div>
+    <div class="card"><em>Themes</em><h3>Over 100 themes, or your own</h3><p>Change colours, corners, spacing, layout, font and background image, then save and share the result.</p></div>
+    <div class="card"><em>Layout</em><h3>Put everything where you want</h3><p>Drag the library, now playing, player and search bar to any edge or let them float. Resize them, and reorder or hide home sections and buttons.</p></div>
+    <div class="card"><em>Languages</em><h3>12 languages</h3><p>English, Português, Español, Français, Norsk, Svenska, Nederlands, Italiano, Українська, 中文, 한국어 and 日本語.</p></div>
+    <div class="card"><em>Controls</em><h3>Media keys and system controls</h3><p>MPRIS on Linux, the media flyout on Windows and Now Playing on macOS.</p></div>
+    <div class="card"><em>Storage</em><h3>Your cache, your disk</h3><p>Keep the song cache wherever you like, for example on a bigger drive.</p></div>
     <div class="card"><em>Updates</em><h3>Updates inside the app</h3><p>Settings → Updates checks the releases page, downloads the right package, verifies it, installs it and reopens Senthym with your library and sign-in kept.</p></div>
   </div>
+</div></section>
+
+<section id="themes"><div class="wrap">
+  <h2>Make it yours</h2>
+  <p class="sub">New in 1.2: pick a theme in Settings → Appearance. Senthym's own look stays the default.</p>
+  <div class="two">
+    <div><img src="screenshots/theme-sunset-glass.webp" alt="Sunset Glass" loading="lazy" width="2000" height="1257"><p class="cap">Sunset Glass</p></div>
+    <div><img src="screenshots/theme-emerald-noir.webp" alt="Emerald Noir" loading="lazy" width="2000" height="1257"><p class="cap">Emerald Noir</p></div>
+    <div><img src="screenshots/theme-sakura-glass.webp" alt="Sakura Glass" loading="lazy" width="2000" height="1257"><p class="cap">Sakura Glass</p></div>
+    <div><img src="screenshots/theme-vapor.webp" alt="Vapor" loading="lazy" width="2000" height="1257"><p class="cap">Vapor</p></div>
+    <div><img src="screenshots/theme-paper.webp" alt="Paper" loading="lazy" width="2000" height="1257"><p class="cap">Paper</p></div>
+    <div><img src="screenshots/theme-terminal-glow.webp" alt="Terminal Glow" loading="lazy" width="2000" height="1257"><p class="cap">Terminal Glow</p></div>
+  </div>
+  <h2 style="margin-top:56px">Customize everything</h2>
+  <p class="sub">Press Customize, watch the change happen, and save it as your own theme. Theme files can be imported and shared.</p>
+  <div class="two">
+    <div><img src="screenshots/customize-colors.webp" alt="Background image and colours" loading="lazy" width="2000" height="1257"><p class="cap">Background image and colours</p></div>
+    <div><img src="screenshots/customize-layout.webp" alt="Shapes and layout" loading="lazy" width="2000" height="1257"><p class="cap">Shapes and layout</p></div>
+  </div>
+  <a class="btn" href="https://github.com/fabox-os/Senthym/blob/main/THEMES.md" style="margin-top:28px">How to create a theme</a>
 </div></section>
 
 <section id="screens"><div class="wrap">
@@ -146,7 +171,7 @@ footer p{margin:6px 0;max-width:780px}.frow{display:flex;justify-content:space-b
   <h2>Light and fast</h2>
   <p class="sub">Senthym is written in Rust and draws its own interface: no Electron, no web view. It starts quickly, stays small and keeps the music steady even while a 1080p video is playing.</p>
   <div class="grid">
-    <div class="card"><h3>Small downloads</h3><p>The Windows program is a single 13 MB file and the .deb is about 5 MB. The AppImage and Flatpak are bigger because they carry ffmpeg inside.</p></div>
+    <div class="card"><h3>Small downloads</h3><p>The Windows program is a single 18 MB file and the .deb is about 8 MB. The AppImage and Flatpak are bigger because they carry ffmpeg inside.</p></div>
     <div class="card"><h3>Light on memory</h3><p>About 140 MB when idle and about 155 MB while playing a song, measured on Linux. Pictures are capped at about 450 MB and the song cache at 1 GB.</p></div>
     <div class="card"><h3>The sound never waits</h3><p>Audio has its own thread, and the video decoder runs at a lower priority, so a heavy picture can't make the music stutter.</p></div>
     <div class="card"><h3>Ready before you ask</h3><p>Songs are prepared while you hover over them, scroll past them and queue them, so the next one starts at once and searches open instantly.</p></div>
@@ -161,6 +186,8 @@ footer p{margin:6px 0;max-width:780px}.frow{display:flex;justify-content:space-b
   <ul class="lim">
     <li>The macOS build gets less testing than Linux and Windows, and the app is not notarized</li>
     <li>The in-app update has not been tried on a real macOS install yet</li>
+    <li>Translations have not been checked by native speakers</li>
+    <li>The new themes and panel dragging have not been run on real Windows or macOS machines</li>
     <li>Importing a sign-in from an installed browser only finds Linux browsers (sign in inside the app elsewhere)</li>
     <li>The fallback to another source takes a few seconds</li>
   </ul>

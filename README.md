@@ -21,11 +21,11 @@ Search and stream from YouTube Music and SoundCloud with no ads, no subscription
 
 [![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
 
-[Website](https://fabox-os.github.io/Senthym/) • [Download](#download) • [Discord](https://discord.gg/6VjX67S67d) • [Features](#features) • [How it works](#how-it-works) • [Updates](#updates) • [Build from source](#building-and-running) • [Architecture](#project-layout) • [Roadmap](ROADMAP.md) • [Changelog](CHANGELOG.md) • [Contributing](#contributing)
+[Website](https://fabox-os.github.io/Senthym/) • [Download](#download) • [Discord](https://discord.gg/6VjX67S67d) • [Features](#features) • [Themes](#themes) • [How it works](#how-it-works) • [Updates](#updates) • [Build from source](#building-and-running) • [Architecture](#project-layout) • [Roadmap](ROADMAP.md) • [Changelog](CHANGELOG.md) • [Contributing](#contributing)
 
 <br>
 
-<img src="docs/screenshots/home-and-video.webp" alt="Senthym: Home and the Now Playing panel with a music video" width="100%">
+<img src="docs/screenshots/home-and-video.webp" alt="Senthym in the Senthym Glass theme: Home, the floating player and a music video" width="100%">
 
 </div>
 
@@ -60,9 +60,42 @@ Spotify, you already know where everything is. It has its own dark look with a b
 - **Autoplay that knows your taste.** When the queue ends, songs are blended from the radios around what you actually chose, adapting within a couple of songs and resting artists you skip.
 - **Your own files, downloads and crossfade.** Play music from your computer next to the online library, download songs for offline listening and blend one song into the next with an adjustable crossfade.
 - **Spotify-style interface.** A library on the left, the song bar at the bottom and the Now Playing panel on the right, with its own dark look, a baby-blue accent and a modern window frame.
+- **Themes you can change.** Over 100 built in, plus a Customize editor for colours, corners, spacing, layout, font and your own background image. Save and share your themes.
+- **Arrange it your way.** Drag the library, now playing, player and search bar to any edge or let them float, resize them, and reorder or hide home sections and buttons.
+- **12 languages.** English, Português, Español, Français, Norsk, Svenska, Nederlands, Italiano, Українська, 中文, 한국어 and 日本語.
+- **Media controls.** MPRIS on Linux, the media flyout on Windows and Now Playing on macOS.
 - **Updates inside the app.** Settings → Updates downloads the right package, checks it, installs it and reopens Senthym with your library and sign-in kept.
 - **Private by design.** No ads, no analytics, no tracking. Your library, settings and sign-in stay on your computer, and every download is checked before it is used.
 - **Runs everywhere.** Linux (x86_64 and ARM64: `.deb`, `.rpm`, AppImage, Flatpak), Windows (one `.exe`) and macOS (universal `.dmg`).
+
+---
+
+## Themes
+
+Pick one in **Settings → Appearance**. Senthym's own look stays the default. A few of the built-in themes:
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/theme-sunset-glass.webp" alt="Senthym with the Sunset Glass theme"><br><p align="center">Sunset Glass</p></td>
+<td width="50%"><img src="docs/screenshots/theme-emerald-noir.webp" alt="Senthym with the Emerald Noir theme"><br><p align="center">Emerald Noir</p></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/theme-sakura-glass.webp" alt="Senthym with the Sakura Glass theme"><br><p align="center">Sakura Glass</p></td>
+<td width="50%"><img src="docs/screenshots/theme-vapor.webp" alt="Senthym with the Vapor theme"><br><p align="center">Vapor</p></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/theme-paper.webp" alt="Senthym with the Paper theme"><br><p align="center">Paper</p></td>
+<td width="50%"><img src="docs/screenshots/theme-terminal-glow.webp" alt="Senthym with the Terminal Glow theme"><br><p align="center">Terminal Glow</p></td>
+</tr>
+</table>
+
+### Make your own
+
+Press **Customize** to change colours, shapes and layout and see the result at once, then save it as your own theme. You can also write theme files by hand: see [THEMES.md](THEMES.md).
+
+![Customize: background image and colours](docs/screenshots/customize-colors.webp)
+
+![Customize: shapes and layout](docs/screenshots/customize-layout.webp)
 
 ---
 
@@ -133,6 +166,7 @@ data folder, not in the program. Senthym keeps a copy of your library before eve
 | Space | Play / pause |
 | Ctrl + → / Ctrl + ← | Next / previous song |
 | Ctrl + F or Ctrl + L | Focus the search box |
+| Ctrl + E | Arrange panels (drag them anywhere) |
 | Alt + ← / Alt + → | Back / forward |
 
 ---
@@ -149,14 +183,6 @@ Ready-made packages are on the [Releases page](https://github.com/fabox-os/Senth
 | Fedora / openSUSE (ARM64) | `Senthym-linux-aarch64.rpm` (install `ffmpeg` too) |
 | Any Linux (x86_64 / ARM64) | `Senthym-linux-x86_64.AppImage` / `Senthym-linux-aarch64.AppImage` (ffmpeg included) |
 | Any Linux (x86_64 / ARM64) | `Senthym-linux-x86_64.flatpak` / `Senthym-linux-aarch64.flatpak` (ffmpeg included) |
-| Windows | `Senthym-windows.exe` |
-| macOS (Apple silicon + Intel) | `Senthym-macos-universal.dmg` |
-
---- | --- |
-| Debian / Ubuntu | `Senthym-linux-amd64.deb` |
-| Fedora / openSUSE | `Senthym-linux-x86_64.rpm` (install `ffmpeg` too) |
-| Any Linux | `Senthym-linux-x86_64.AppImage` (ffmpeg included) |
-| Any Linux | `Senthym-linux.flatpak` (ffmpeg included) |
 | Windows | `Senthym-windows.exe` |
 | macOS (Apple silicon + Intel) | `Senthym-macos-universal.dmg` |
 
@@ -207,7 +233,7 @@ SENTHYM_HOME=/tmp/senthym-test ./target/release/senthym
 | What | Where |
 | --- | --- |
 | Library, playlists, settings | `~/.local/share/senthym` |
-| Song and picture cache | `~/.cache/senthym` |
+| Song and picture cache | `~/.cache/senthym` (songs can be moved in Settings → Cache folder) |
 | Downloads | `~/Music/Senthym` (changeable in Settings) |
 | Crash report (only if the app panics) | `~/.local/share/senthym/crash.log` |
 
