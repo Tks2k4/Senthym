@@ -206,6 +206,7 @@ The Windows and macOS packages are built by the GitHub Actions workflow in `.git
 - Rust (stable) and Cargo
 - `ffmpeg` on your `PATH` (Linux only; it decodes the music-video picture)
 - Working sound output (ALSA, PulseAudio or PipeWire)
+- On macOS, the Xcode command line tools (they provide the Swift compiler)
 
 ```bash
 cd app

@@ -107,6 +107,8 @@ jobs:
           lipo -create -output "$APP/Contents/MacOS/senthym" \
             target/aarch64-apple-darwin/release/senthym \
             target/x86_64-apple-darwin/release/senthym
+          # The program must start on this Mac: a missing Swift library would stop it here.
+          "$APP/Contents/MacOS/senthym" --debug-browsers
           # Icon
           mkdir Senthym.iconset
           for s in 16 32 128 256 512; do
@@ -130,7 +132,7 @@ jobs:
             <key>CFBundleExecutable</key><string>senthym</string>
             <key>CFBundleIconFile</key><string>Senthym</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>1.1.7</string>
+            <key>CFBundleShortVersionString</key><string>1.2</string>
             <key>LSMinimumSystemVersion</key><string>11.0</string>
             <key>NSHighResolutionCapable</key><true/>
             <key>LSApplicationCategoryType</key><string>public.app-category.music</string>

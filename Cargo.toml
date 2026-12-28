@@ -96,6 +96,6 @@ opt-level = 3
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 sys-locale = "0.3"
 
-# The system's media controls: SMTC on Windows, Now Playing on macOS (src/smtc.rs).
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies.souvlaki]
+# The system's media controls on Windows: SMTC (src/smtc.rs). macOS has its own, in Swift.
+[target.'cfg(windows)'.dependencies.souvlaki]
 version = "0.9"
