@@ -1,7 +1,8 @@
 //! The system's media controls: Windows SMTC (`SystemMediaTransportControls`: the media flyout, media
 //! keys and "notch" widgets, issue [#9](https://github.com/fabox-os/Senthym/issues/9)) and macOS Now
 //! Playing (Control Centre, the lock screen, media keys and headphone buttons). Linux has MPRIS
-//! instead (`src/mpris.rs`). Both come from the `souvlaki` crate.
+//! instead (`src/mpris.rs`). Windows uses the `souvlaki` crate; macOS is written in Swift
+//! (`macos/NowPlaying.swift`, compiled by `build.rs`) and bridged over plain C functions.
 //!
 //! Unlike the Linux MPRIS integration (`src/mpris.rs`), this runs entirely on the main (UI)
 //! thread, with no background thread or executor: `SystemMediaTransportControls` is obtained
@@ -49,7 +50,7 @@ pub enum Command {
     SetPosition(u64),
 }
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(target_os = "windows")]
 mod native {
     use super::{Command, Update};
     use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig, SeekDirection};
@@ -66,7 +67,7 @@ mod native {
         shown: Option<(String, String, Option<String>, u64)>,
     }
 
-    /// `hwnd` (Windows only): the app window's native handle, read once at startup (`None` on a platform or a
+    /// `hwnd`: the app window's native handle, read once at startup (`None` on a
     /// build where it couldn't be obtained — SMTC needs a specific window, so there is nothing to
     /// attach to without one). Every control the flyout sends is turned into `to_msg(Command)` and
     /// placed on `tx`, the app's own existing message channel, right there in the callback.
@@ -75,10 +76,8 @@ mod native {
         M: Send + 'static,
         F: Fn(Command) -> M + Send + 'static,
     {
-        // SMTC belongs to one window; macOS Now Playing belongs to the whole app.
-        if cfg!(windows) && hwnd.is_none() {
-            return None;
-        }
+        // SMTC belongs to one window.
+        hwnd?;
         let config = PlatformConfig { dbus_name: "senthym", display_name: "Senthym", hwnd: hwnd.map(|h| h as *mut std::ffi::c_void) };
         let mut controls = match MediaControls::new(config) {
             Ok(c) => c,
@@ -118,7 +117,6 @@ mod native {
         /// Sent only when something actually changed (see `App::update_smtc`): every call here is
         /// a real WinRT round trip, unlike `src/mpris.rs`'s cheap, always-safe position cache.
         pub fn update(&mut self, u: Update) {
-            // Details first: on macOS writing them drops the elapsed time, which the status puts back.
             let song = u.track.as_ref().map(|t| (t.title.clone(), t.artist.clone(), t.art_url.clone(), t.duration_ms));
             if song != self.shown {
                 let metadata = u.track.as_ref().map(|t| MediaMetadata {
@@ -146,8 +144,89 @@ mod native {
     }
 }
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(target_os = "windows")]
 pub use native::{start, Handle};
+
+/// The Rust side of the bridge to `macos/NowPlaying.swift`.
+#[cfg(target_os = "macos")]
+mod swift {
+    use super::{Command, Update};
+    use std::ffi::{c_char, CString};
+    use std::sync::mpsc::Sender;
+    use std::sync::{Mutex, OnceLock};
+
+    extern "C" {
+        fn senthym_np_start(callback: extern "C" fn(i32, i64));
+        fn senthym_np_update(title: *const c_char, artist: *const c_char, album: *const c_char, art_url: *const c_char, new_song: bool, duration_ms: u64, position_ms: u64, playing: bool);
+    }
+
+    /// Where the controls go: the callback Swift calls carries no context of its own.
+    static SINK: OnceLock<Mutex<Box<dyn Fn(Command) + Send>>> = OnceLock::new();
+
+    extern "C" fn pressed(command: i32, value: i64) {
+        // The numbers are the `Command` enum in NowPlaying.swift.
+        let command = match command {
+            0 => Command::Play,
+            1 => Command::Pause,
+            2 => Command::Toggle,
+            3 => Command::Stop,
+            4 => Command::Next,
+            5 => Command::Previous,
+            6 => Command::SetPosition(value.max(0) as u64),
+            _ => return,
+        };
+        if let Some(Ok(send)) = SINK.get().map(Mutex::lock) {
+            send(command);
+        }
+    }
+
+    pub struct Handle {
+        /// The song last described to the system, so its cover isn't fetched again each tick.
+        shown: Option<(String, String, Option<String>, u64)>,
+    }
+
+    pub fn start<M, F>(_hwnd: Option<isize>, tx: Sender<M>, to_msg: F) -> Option<Handle>
+    where
+        M: Send + 'static,
+        F: Fn(Command) -> M + Send + 'static,
+    {
+        SINK.set(Mutex::new(Box::new(move |c| {
+            let _ = tx.send(to_msg(c));
+        })))
+        .ok()?;
+        // SAFETY: `pressed` lives as long as the program, and this runs on the main thread.
+        unsafe { senthym_np_start(pressed) };
+        Some(Handle { shown: None })
+    }
+
+    fn c_text(s: &str) -> CString {
+        CString::new(s.replace('\0', "")).unwrap_or_default()
+    }
+
+    impl Handle {
+        pub fn update(&mut self, u: Update) {
+            let Some(t) = u.track else {
+                self.shown = None;
+                let none = std::ptr::null();
+                // SAFETY: a null title means "nothing loaded"; nothing else is read.
+                unsafe { senthym_np_update(none, none, none, none, false, 0, 0, false) };
+                return;
+            };
+            let song = Some((t.title.clone(), t.artist.clone(), t.art_url.clone(), t.duration_ms));
+            let new_song = song != self.shown;
+            self.shown = song;
+            let (title, artist, album) = (c_text(&t.title), c_text(&t.artist), c_text(&t.album));
+            let art = t.art_url.as_deref().map(c_text);
+            // SAFETY: every pointer is a NUL-terminated string that lives through the call, and Swift copies it.
+            unsafe {
+                senthym_np_update(title.as_ptr(), artist.as_ptr(), album.as_ptr(), art.as_ref().map_or(std::ptr::null(), |a| a.as_ptr()), new_song, t.duration_ms, u.position_ms, u.playing);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use swift::{start, Handle};
 
 /// Elsewhere there is nothing to start, and every
 /// `Handle` call is a no-op — the app's own calls need no `#[cfg]` of their own either way.

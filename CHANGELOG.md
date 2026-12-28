@@ -5,6 +5,7 @@ All notable changes to Senthym. Newest first within each group.
 ## 1.2 — 2026-12-28
 
 ### Added
+- The macOS Now Playing and media key support is written in Swift (`macos/NowPlaying.swift`).
 - Choose where the song cache is kept (Settings → Music source → Cache folder), for example on another disk. Senthym makes its own "Senthym Cache" folder inside the one you pick and moves your saved songs there; "Use default" moves them back. If that disk isn't connected, the default folder is used until it is.
 - Your own background image in custom themes (Settings → Appearance → Customize → Background image), with a strength setting.
 - The library and now-playing panels can be made wider or shorter while docked on a side, with handles that show where to pull.
