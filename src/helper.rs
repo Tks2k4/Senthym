@@ -947,7 +947,7 @@ pub fn ensure_ffmpeg() -> Result<(), String> {
         return Ok(());
     }
     let _ = std::fs::create_dir_all(dest.parent().unwrap());
-    const BASE: &str = "https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/";
+    const BASE: &str = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/";
     const FILE: &str = "ffmpeg-master-latest-win64-lgpl.zip";
     let sums = ureq::get(&format!("{BASE}checksums.sha256")).timeout(std::time::Duration::from_secs(30)).call().map_err(|e| e.to_string())?.into_string().map_err(|e| e.to_string())?;
     let expected = sums

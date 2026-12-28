@@ -37,7 +37,7 @@ jobs:
       - run: cargo build --release
       - name: Static ffmpeg (travels inside AppImage and Flatpak)
         run: |
-          curl -fL -o ffmpeg.tar.xz https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-${{ matrix.ffmpeg }}-lgpl.tar.xz
+          curl -fL -o ffmpeg.tar.xz https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-${{ matrix.ffmpeg }}-lgpl.tar.xz
           mkdir ff && tar -xf ffmpeg.tar.xz -C ff --strip-components=1
           cp ff/bin/ffmpeg packaging/ffmpeg
       - name: .deb
